@@ -30,14 +30,20 @@ import {
   type PairedSession,
 } from '@/lib/paired-auth';
 import {
+  exchangeDeviceCode,
+  getDeviceSession,
+  hasDeviceSession,
+} from '@/lib/device-auth';
+import {
   AuthRequiredError,
   getAccessToken,
+  handleDeviceSignInReturn,
   handleOAuthCodeRedirect,
   handleOAuthRedirect,
   initGoogleAuth,
   isInitialized as isGoogleAuthInitialized,
   isSignedIn as isGoogleSignedIn,
-  redirectToGoogleOAuth,
+  redirectToDeviceSignIn,
   redirectToGoogleOAuthCode,
   signOut as signOutGoogle,
   trySilentSignIn,
@@ -386,6 +392,24 @@ export function useGoogleSheetsSync({
     const currentConfig = configRef.current;
     if (!currentConfig?.sheetId || !currentConfig.syncEnabled) return false;
 
+    // A device that signed in once holds its own refresh token: renew with one
+    // fetch and never involve GIS, the Google session, or a popup. This is the
+    // launch path for an installed app, where the GIS popup cannot answer.
+    if (hasDeviceSession()) {
+      const ok = await trySilentSignIn();
+      if (!isMountedRef.current) return ok;
+      if (ok) {
+        setSignedInState(true);
+        setNeedsReconnect(false);
+        setError(null);
+        authToastedRef.current = false;
+        setSyncState((prev) =>
+          prev.status === 'disconnected' ? { ...prev, status: 'connecting', lastError: undefined } : prev
+        );
+      }
+      return ok;
+    }
+
     // The GIS script is loaded async and can lose the race on a cold/offline
     // launch. Retry the init here rather than staying dead for the whole
     // session, which is what used to happen.
@@ -616,11 +640,78 @@ export function useGoogleSheetsSync({
     []
   );
 
+  /**
+   * Consume a device sign-in return: exchange the authorization code for this
+   * device's own refresh token, then start syncing with it. After this the app
+   * renews itself on every launch; nobody sees Google's consent screen again
+   * until the refresh token is actually revoked.
+   */
+  const completeDeviceSignIn = useCallback(
+    async (result: { code: string; codeVerifier: string; sheetId?: string; sheetName?: string }) => {
+      setError(null);
+      setSyncState((prev) => ({ ...prev, status: 'connecting', lastError: undefined }));
+
+      const exchange = await exchangeDeviceCode({
+        code: result.code,
+        codeVerifier: result.codeVerifier,
+        redirectUri: window.location.origin,
+        sheetId: result.sheetId ?? configRef.current?.sheetId,
+        sheetName: result.sheetName ?? configRef.current?.sheetName,
+      });
+      if (!isMountedRef.current) return;
+
+      if (!exchange.ok || !exchange.session) {
+        const message = exchange.error || 'Google sign-in failed';
+        setError(message);
+        setNeedsReconnect(false);
+        setSyncState((prev) => ({ ...prev, status: 'error', lastError: message }));
+        toast.error(message);
+        return;
+      }
+
+      setSignedInState(true);
+      setNeedsReconnect(false);
+      authToastedRef.current = false;
+      if (exchange.session.sheetId) {
+        const sheetId = exchange.session.sheetId;
+        setConfigState((prev) => ({
+          ...(prev ?? { sheetId, sheetName: 'GroceryList', syncEnabled: true }),
+          sheetId,
+          sheetName: exchange.session?.sheetName || prev?.sheetName || 'GroceryList',
+          syncEnabled: true,
+        }));
+      }
+      setSyncState((prev) => ({ ...prev, status: 'connecting', lastError: undefined }));
+    },
+    [setConfigState]
+  );
+
   // Bootstrap auth once and consume an OAuth redirect return.
   useEffect(() => {
     isMountedRef.current = true;
 
-    // A pairing return is consumed first: it is a single-use code with a
+    // A device sign-in return is a single-use code; exchange it before anything
+    // else asks Google for a token.
+    const deviceReturn = handleDeviceSignInReturn();
+    if (deviceReturn) void completeDeviceSignIn(deviceReturn);
+
+    // A device that already holds a saved session needs no Google work at all:
+    // it renews itself, and it must not flash "Connect" while that happens.
+    const storedDevice = getDeviceSession();
+    if (storedDevice) {
+      setSignedInState(true);
+      setNeedsReconnect(false);
+      if (!deviceReturn && storedDevice.sheetId && storedDevice.sheetId !== configRef.current?.sheetId) {
+        setConfigState((prev) => ({
+          ...(prev ?? { sheetId: storedDevice.sheetId as string, sheetName: 'GroceryList', syncEnabled: true }),
+          sheetId: storedDevice.sheetId as string,
+          sheetName: storedDevice.sheetName || prev?.sheetName || 'GroceryList',
+          syncEnabled: true,
+        }));
+      }
+    }
+
+    // A pairing return is consumed next: it is a single-use code with a
     // ten-minute life, and it needs no GIS script to exchange.
     const pairReturn = handleOAuthCodeRedirect();
     if (pairReturn) void completePairing(pairReturn);
@@ -689,7 +780,7 @@ export function useGoogleSheetsSync({
     return () => {
       isMountedRef.current = false;
     };
-  }, [completePairing, setConfigState]);
+  }, [completeDeviceSignIn, completePairing, setConfigState]);
 
   // With a sheet configured but no live session, ask Google for a token before
   // asking the user for anything. This is the recovery the app was missing:
@@ -853,13 +944,21 @@ export function useGoogleSheetsSync({
     setSyncState((prev) => ({ ...prev, status: 'connecting', lastError: undefined }));
     setError(null);
 
-    // Navigates away. The promise resolves rather than hanging forever, so a
-    // caller awaiting connect() does not stall when navigation is blocked.
-    redirectToGoogleOAuth(getGoogleClientId(), {
-      sheetId: config.sheetId,
-      sheetName: config.sheetName || 'GroceryList',
-    });
-  }, [config?.sheetId, config?.sheetName]);
+    // Navigates away. Code + PKCE with offline access, not the implicit flow:
+    // this is the one interaction that earns a refresh token, so it is the last
+    // time this device has to ask.
+    try {
+      await redirectToDeviceSignIn(getGoogleClientId(), {
+        sheetId: config.sheetId,
+        sheetName: config.sheetName || 'GroceryList',
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not start Google sign-in';
+      setError(message);
+      setSyncState((prev) => ({ ...prev, status: 'error', lastError: message }));
+      toast.error(message);
+    }
+  }, [config?.sheetId, config?.sheetName, setConfigState]);
 
   /**
    * Renew in place, from the user's tap. GIS will hand back a token for the
