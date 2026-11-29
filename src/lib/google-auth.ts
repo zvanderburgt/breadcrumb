@@ -29,10 +29,25 @@
  * records: a token return can never be mistaken for a pairing return.
  */
 
+import {
+  clearDeviceSession,
+  getDeviceAccessToken,
+  hasDeviceSession,
+} from '@/lib/device-auth';
+
 const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
 const TOKEN_STORAGE_KEY = 'google_sheets_access_token';
 const TOKEN_EXPIRY_KEY = 'google_sheets_token_expiry';
 const OAUTH_PENDING_KEY = 'google_sheets_oauth_pending';
+/**
+ * The device sign-in record lives in localStorage, not sessionStorage: the flow
+ * leaves the app for accounts.google.com and comes back, and an installed app on
+ * Android can return in a fresh browsing context where sessionStorage is gone —
+ * which would strand the PKCE verifier and fail the exchange for no visible
+ * reason. It is single-use, state-checked and expires in fifteen minutes.
+ */
+const DEVICE_PENDING_KEY = 'google_sheets_device_pending';
+const DEVICE_PENDING_TTL_MS = 15 * 60 * 1000;
 
 const TOKEN_SAFETY_WINDOW_MS = 60_000;
 
@@ -302,6 +317,13 @@ export function isInitialized(): boolean {
  */
 export async function trySilentSignIn(options: { timeoutMs?: number } = {}): Promise<boolean> {
   if (isSignedIn()) return true;
+
+  // A device that has signed in once renews from its own refresh token. That
+  // costs one same-origin fetch, needs no Google session, no popup and no
+  // gesture — which is the whole reason a relaunch stopped asking for a sign-in.
+  // Guarded synchronously so the GIS path below still starts in the same tick.
+  if (hasDeviceSession() && (await refreshFromDeviceSession())) return true;
+
   if (!tokenClient) return false;
 
   try {
@@ -309,6 +331,23 @@ export async function trySilentSignIn(options: { timeoutMs?: number } = {}): Pro
     return isSignedIn();
   } catch {
     return false;
+  }
+}
+
+/**
+ * Renew with the saved refresh token, if this device has one. Returns the token
+ * on success and null otherwise; a refused refresh has already discarded the
+ * session, so the caller falls through to asking the human.
+ */
+async function refreshFromDeviceSession(forceRefresh = false): Promise<string | null> {
+  if (!hasDeviceSession()) return null;
+  try {
+    const result = await getDeviceAccessToken({ forceRefresh });
+    if (!result) return null;
+    saveToken(result.accessToken, result.expiresAt);
+    return result.accessToken;
+  } catch {
+    return null;
   }
 }
 
@@ -320,6 +359,11 @@ export async function getAccessToken(options: { forceRefresh?: boolean } = {}): 
   if (options.forceRefresh) {
     clearToken();
   }
+
+  const deviceToken = hasDeviceSession()
+    ? await refreshFromDeviceSession(options.forceRefresh)
+    : null;
+  if (deviceToken) return deviceToken;
 
   try {
     return await refreshToken();
@@ -333,8 +377,10 @@ export async function getAccessToken(options: { forceRefresh?: boolean } = {}): 
 export function signOut(): void {
   const token = accessToken;
   clearToken();
+  clearDeviceSession();
   try {
     pendingStore().removeItem(OAUTH_PENDING_KEY);
+    window.localStorage.removeItem(DEVICE_PENDING_KEY);
   } catch {
     // ignore
   }
@@ -509,4 +555,146 @@ export function handleOAuthCodeRedirect(): PairingRedirectResult | null {
 
 export function getConfiguredClientId(): string | null {
   return clientId;
+}
+
+/* ------------------------------------------------------------------------- *
+ * Device sign-in: authorization code + PKCE, once, for a refresh token
+ * ------------------------------------------------------------------------- */
+
+interface DevicePending {
+  state: string;
+  codeVerifier: string;
+  sheetId?: string;
+  sheetName?: string;
+  createdAt: number;
+}
+
+export interface DeviceSignInReturn {
+  code: string;
+  codeVerifier: string;
+  sheetId?: string;
+  sheetName?: string;
+}
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function randomBytes(length: number): Uint8Array {
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  return bytes;
+}
+
+async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
+  // 48 random bytes → 64 base64url characters, inside RFC 7636's 43–128 range.
+  const verifier = base64Url(randomBytes(48));
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return { verifier, challenge: base64Url(new Uint8Array(digest)) };
+}
+
+function readDevicePending(): DevicePending | null {
+  try {
+    const raw = window.localStorage.getItem(DEVICE_PENDING_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DevicePending;
+    if (!parsed || typeof parsed.state !== 'string' || typeof parsed.codeVerifier !== 'string') {
+      return null;
+    }
+    if (typeof parsed.createdAt === 'number' && Date.now() - parsed.createdAt > DEVICE_PENDING_TTL_MS) {
+      window.localStorage.removeItem(DEVICE_PENDING_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sign this device in for real: the authorization-code flow with offline access,
+ * so Google returns a refresh token the app can renew with forever after. This
+ * replaces the implicit flow on the device the user is holding — the implicit
+ * flow hands out a one-hour token and nothing else, which is why the app kept
+ * asking. The code is exchanged server-side (Google requires the client secret
+ * for a Web client), and PKCE binds the code to this device.
+ */
+export async function redirectToDeviceSignIn(
+  clientIdValue: string,
+  context: { sheetId?: string; sheetName?: string } = {}
+): Promise<void> {
+  if (!clientIdValue) throw new Error('Google Client ID not configured');
+
+  const { verifier, challenge } = await pkcePair();
+  const state = generateState();
+  const pending: DevicePending = {
+    state,
+    codeVerifier: verifier,
+    sheetId: context.sheetId,
+    sheetName: context.sheetName,
+    createdAt: Date.now(),
+  };
+  try {
+    window.localStorage.setItem(DEVICE_PENDING_KEY, JSON.stringify(pending));
+  } catch {
+    throw new Error('Could not start Google sign-in (browser storage unavailable)');
+  }
+
+  const params = new URLSearchParams({
+    client_id: clientIdValue,
+    redirect_uri: window.location.origin,
+    response_type: 'code',
+    scope: SCOPES,
+    access_type: 'offline',
+    include_granted_scopes: 'true',
+    // Without an explicit consent prompt Google returns no refresh token on a
+    // repeat authorisation, and the device is back to an hour of access.
+    prompt: 'consent',
+    state,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+  });
+
+  window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+}
+
+/**
+ * Consume the device sign-in return (`?code=…&state=…`). Returns null unless a
+ * device sign-in started on this device generated the state, so a code dropped
+ * into the URL bar is ignored rather than redeemed.
+ */
+export function handleDeviceSignInReturn(): DeviceSignInReturn | null {
+  let code = '';
+  let returnedState = '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    code = params.get('code') || '';
+    returnedState = params.get('state') || '';
+    if (!code) return null;
+  } catch {
+    return null;
+  }
+
+  const pending = readDevicePending();
+  try {
+    window.localStorage.removeItem(DEVICE_PENDING_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
+  } catch {
+    // ignore: the URL cleanup is cosmetic
+  }
+
+  if (!pending || !returnedState || returnedState !== pending.state) return null;
+
+  return {
+    code,
+    codeVerifier: pending.codeVerifier,
+    sheetId: pending.sheetId,
+    sheetName: pending.sheetName,
+  };
 }

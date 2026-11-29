@@ -45,7 +45,9 @@ vi.mock('@/lib/google-auth', () => {
     trySilentSignIn: vi.fn(() => Promise.resolve(false)),
     getAccessToken: vi.fn(() => Promise.resolve('token')),
     handleOAuthRedirect: vi.fn(() => null),
+    handleDeviceSignInReturn: vi.fn(() => null),
     handleOAuthCodeRedirect: vi.fn(() => null),
+    redirectToDeviceSignIn: vi.fn(() => Promise.resolve()),
     redirectToGoogleOAuth: vi.fn(),
     redirectToGoogleOAuthCode: vi.fn(),
     signOut: vi.fn(),
@@ -129,6 +131,24 @@ describe('google sheets auth recovery', () => {
 
     expect(trySilentSignIn).not.toHaveBeenCalled();
     expect(result.current.isSignedIn).toBe(false);
+  });
+
+  it('starts signed in on a later launch from the device’s saved refresh token', async () => {
+    // The installed-app launch: no live Google session, nothing in memory — just
+    // the refresh token from the one time the user signed in.
+    configureSheet();
+    window.localStorage.setItem(
+      'breadcrumb-device-session',
+      JSON.stringify({ refreshToken: 'refresh-1', sheetId: 'sheet-1', signedInAt: Date.now() })
+    );
+
+    const { result } = renderHook(() =>
+      useGoogleSheetsSync({ localItems: [milk], onItemsChange: vi.fn(), userEmail: 'me@example.com' })
+    );
+
+    await waitFor(() => expect(result.current.isSignedIn).toBe(true));
+    expect(result.current.needsReconnect).toBe(false);
+    expect(result.current.error).toBeNull();
   });
 
   it('keeps the pending push and offers one reconnect tap when a sync loses the session', async () => {
