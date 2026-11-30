@@ -145,7 +145,3 @@ service worker's `navigateFallbackDenylist`.
 - Accessibility has no formal target yet — contrast and touch targets are handled, screen-reader passes are not.
 - While the Google OAuth consent screen is in Testing, refresh tokens expire after 7 days, so a device re-signs in
   weekly.
-
-## License
-
-MIT — see `LICENSE`.
