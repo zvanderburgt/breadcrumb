@@ -1,10 +1,146 @@
 # Breadcrumb
 
-The grocery list that remembers the way.
+**The grocery list that remembers the way.**
 
-Breadcrumb is a Progressive Web App that learns your store's layout from the
-order you check off items on real trips, then reorders future lists to match
-your actual walking path — fewer backtracks, fewer forgotten items.
+**[breadcrumbapp.netlify.app](https://breadcrumbapp.netlify.app)**
 
-See `PRODUCT.md` and `PRD.md` for product details, and `SETUP.md` for local
-development setup.
+Breadcrumb is a Progressive Web App that learns your store's layout from the order you check items off on real
+trips, then sorts the next list along the path you actually walk. No aisle editor, no store setup, no
+configuration — the check-off order is the input, and every trip makes the next one shorter.
+
+It is built for one-handed use while moving: big touch targets, obvious state, no decoration, and five ways to
+get an item onto the list so nothing waits on typing.
+
+## What it does
+
+- **Learns your route.** Check-off sequence becomes travel data. A list you have shopped five times comes back
+  ordered like your store, not alphabetically.
+- **Takes items five ways.** Type, dictate, photograph a handwritten list, scan a barcode, or paste a recipe and
+  get ingredients with quantities.
+- **Shares one list between two phones**, optionally, through a Google Sheet you own.
+- **Installs to the home screen** and works from a cold start in a supermarket car park.
+
+### Input methods
+
+| Method | What happens |
+| --- | --- |
+| Typing | Instant add, input clears, keyboard stays up for the next item |
+| Voice | Hands-free entry that parses quantities ("three apples") |
+| Photo OCR | Photograph a list, crop, review the extracted items, then add. Provider is switchable — OpenRouter (default) or OpenCode — and the API key stays server-side in a Netlify function |
+| Barcode | UPC/EAN from the camera with manual entry as fallback, plus brand and category recognition |
+| Recipe | Paste recipe text, set servings, get scaled ingredients with units; duplicates combined |
+
+### Google Sheets sync (optional)
+
+Two people shopping one list is the feature; Google Sheets is just the transport, so the data stays in an account
+you control.
+
+- Incremental `values:batchUpdate` writes with a cursor in `localStorage`; 1s debounced local sync, 30s remote
+  poll, 5-minute clock-skew clamp.
+- Sign-in happens **once per device**: authorization code + PKCE with `access_type=offline`, exchanged by
+  `netlify/functions/oauth-exchange.mts` (a browser cannot exchange a code without the client secret). The device
+  keeps its own refresh token and renews against `/api/oauth/token` on later launches — no consent screen, no
+  popup, no user gesture.
+- Per-field merge: content resolves on `updatedAt`, checked state on `checkedAt`. Version vectors per user
+  separate sequential edits (auto-resolve) from genuinely concurrent ones (surfaced as a conflict).
+- Deletions are tombstones in an append-only `Deletions` tab with a `revivedAt` column, so a deleted item cannot
+  ghost back in on the next merge.
+
+## How the learning works
+
+1. **Check-off order is the signal.** When items are checked, the app records a trip: each item's position in the
+   sequence.
+2. **Neighbours become relationships.** Consecutive items in a trip get a relationship score; repeat occurrences
+   strengthen it.
+3. **Bulk check-offs are discounted.** Six or more items checked inside a ~2s window is someone clearing the list
+   at the till, not walking a route — those pairs are skipped and smaller bursts are scaled by `1/burstSize`.
+4. **Ordering** uses learned relationships first, with section/category grouping as the fallback, so an item that
+   has never been shopped still lands somewhere sensible.
+5. **Reassignment is sticky, not jumpy.** A learned placement only overrides the category-based section after the
+   item has appeared at least twice and clears a score threshold (0.6) plus a 1.5 margin over the runner-up.
+6. **Duplicate trips are dropped**, so several UI paths submitting the same completed list do not double-train it.
+
+Item names are normalised before learning — lowercased, trimmed, plurals stripped safely — with exceptions so the
+result stays idempotent and still matches category keywords (`gas`, `swiss`, `hummus`).
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| App | React 19 + TypeScript, Vite 7, Tailwind with Radix primitives |
+| State | Local-first `localStorage`, no server-side account or database |
+| Sync | Google Sheets API through Netlify Functions (`oauth-*`, `sheets-relay`) |
+| OCR | Netlify Function relay to OpenRouter or OpenCode; key never reaches the browser |
+| Tests | Vitest + Testing Library, 309 tests across 37 files |
+| Hosting | Netlify — `npm run build`, publish `dist`, Node 22 |
+
+## Quick start
+
+```bash
+npm install
+npm run dev            # http://localhost:5173
+```
+
+Production build and preview:
+
+```bash
+npm run build          # tsc + vite build → dist/
+npm run preview        # serve the build locally
+```
+
+Google Sheets sync needs a Google OAuth client of your own; `SETUP.md` walks through the Cloud Console steps and
+`GOOGLE_SHEETS_SETUP.md` covers the sheet side.
+
+### Scripts
+
+| Command | Description |
+| --- | --- |
+| `npm run dev` | Dev server on :5173 |
+| `npm run dev:5173` / `npm run dev:5000` | Dev server bound to `127.0.0.1` on a fixed port |
+| `npm run build` | TypeScript build + production bundle |
+| `npm run preview` | Serve `dist/` |
+| `npm run lint` | ESLint |
+| `npm run test` | Vitest, single run |
+| `npm run test:watch` | Vitest in watch mode |
+| `npm run test:coverage` | Vitest with coverage |
+| `npm run generate-icons` | Regenerate PWA icons |
+
+### Environment
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `VITE_GOOGLE_CLIENT_ID` | `.env.local` (build time) | OAuth client id used by the browser |
+| `GOOGLE_CLIENT_ID` | Netlify environment | Token exchange in `oauth-exchange.mts` |
+| `GOOGLE_CLIENT_SECRET` | Netlify environment | Token exchange — never in the bundle |
+| `OPENCODE_API_KEY` | Netlify environment (optional) | Server-side key for the OpenCode OCR relay |
+
+## Deploying
+
+Netlify builds `main`: `npm run build` → publish `dist`, with `NODE_VERSION=22` declared in `netlify.toml` because
+Vite 7 requires `^20.19.0 || >=22.12.0`. The build keys are load-bearing — without `publish = "dist"` the site
+serves the repository root and the app never boots. `privacy` and `terms` are static rewrites kept in step with the
+service worker's `navigateFallbackDenylist`.
+
+## Repo map
+
+| Path | What lives there |
+| --- | --- |
+| `src/lib/learning-algorithm.ts` | Route learning: trip recording, relationship scores, ordering |
+| `src/lib/sync-engine.ts`, `src/lib/sync-model.ts` | Merge, version vectors, tombstones |
+| `src/lib/ocr-provider.ts`, `ocr-openrouter.ts`, `ocr-opencode.ts` | Switchable OCR providers |
+| `src/lib/category-mapper.ts`, `brand-recognition.ts`, `section-visibility.ts` | Categorisation and sections |
+| `src/hooks/use-google-sheets-sync.ts` | The sync loop and renewal |
+| `netlify/functions/*.mts` | OAuth exchange and token renewal, sheets relay, OCR relay |
+| `PRODUCT.md`, `PRD.md`, `DESIGN.md`, `SETUP.md`, `HANDOFF.md` | Product intent, requirements, design system, setup, handoff notes |
+
+## Known limits
+
+- No offline mutation queue: an edit made with no signal does not replay on reconnect.
+- Conflict handling resolves correctly but has no side-by-side "keep mine / keep theirs" view.
+- Accessibility has no formal target yet — contrast and touch targets are handled, screen-reader passes are not.
+- While the Google OAuth consent screen is in Testing, refresh tokens expire after 7 days, so a device re-signs in
+  weekly.
+
+## License
+
+MIT — see `LICENSE`.
