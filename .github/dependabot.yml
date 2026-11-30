@@ -9,3 +9,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+
+# bump: re-run after the 2026-11-30 history rewrite
