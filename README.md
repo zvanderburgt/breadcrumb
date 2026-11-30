@@ -11,6 +11,11 @@ configuration — the check-off order is the input, and every trip makes the nex
 It is built for one-handed use while moving: big touch targets, obvious state, no decoration, and five ways to
 get an item onto the list so nothing waits on typing.
 
+<p align="center">
+  <img src="docs/screenshots/list-phone.png" width="300" alt="A shopping list sorted into store sections on a phone">
+</p>
+
+
 ## What it does
 
 - **Learns your route.** Check-off sequence becomes travel data. A list you have shopped five times comes back
