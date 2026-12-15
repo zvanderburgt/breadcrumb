@@ -9,6 +9,7 @@
  * localStorage until the user found Connect in Settings.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useState } from 'react';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
 const engine = vi.hoisted(() => ({
@@ -80,7 +81,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   engine.sync.mockReset();
   engine.ensureSheets.mockReset();
-  engine.sync.mockResolvedValue({ items: [] });
+  engine.sync.mockResolvedValue({ items: [], deletions: new Map() });
   engine.ensureSheets.mockResolvedValue({ itemsTab: true, deletionsTab: true });
   vi.mocked(trySilentSignIn).mockReset();
   vi.mocked(trySilentSignIn).mockResolvedValue(false);
@@ -203,5 +204,115 @@ describe('google sheets auth recovery', () => {
     expect(result.current.needsReconnect).toBe(true);
     expect(result.current.syncState.status).toBe('error');
     expect(result.current.error).toMatch(/Connect in Settings/);
+  });
+});
+
+it('removes a remotely deleted item while preserving a newer undo', async () => {
+  configureSheet();
+  vi.mocked(trySilentSignIn).mockResolvedValue(true);
+  const change = vi.fn();
+  engine.sync.mockResolvedValue({
+    items: [],
+    deletions: new Map([['milk', { id: 'milk', deletedAt: 200 }]]),
+  });
+  const { result } = renderHook(() =>
+    useGoogleSheetsSync({ localItems: [milk], onItemsChange: change })
+  );
+  await waitFor(() => expect(result.current.syncState.status).toBe('synced'));
+  const update = change.mock.calls[0][0];
+  expect(update([milk])).toEqual([]);
+  const restored = { ...milk, revivedAt: 300 };
+  expect(update([restored])).toEqual([restored]);
+});
+
+it('keeps an edit pending when an earlier request finishes', async () => {
+  configureSheet();
+  vi.mocked(trySilentSignIn).mockResolvedValue(true);
+  let finish!: () => void;
+  engine.sync.mockReturnValueOnce(new Promise((resolve) => {
+    finish = () => resolve({ items: [milk], deletions: new Map() });
+  }));
+  const change = vi.fn();
+  const { result, rerender } = renderHook(
+    (items) => useGoogleSheetsSync({ localItems: items, onItemsChange: change }),
+    { initialProps: [milk] }
+  );
+  await waitFor(() => expect(engine.sync).toHaveBeenCalledOnce());
+  const edited = { ...milk, name: 'Oat milk', updatedAt: 300 };
+  rerender([edited]);
+  await act(async () => finish());
+  expect(change.mock.calls[0][0]([edited])[0].name).toBe('Oat milk');
+  expect(result.current.syncState.pendingWrites).toBe(1);
+  expect(window.localStorage.getItem('google-sheets-dirty')).toBe('true');
+});
+
+describe('adaptive polling', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    configureSheet();
+    vi.mocked(trySilentSignIn).mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  async function advance(ms: number) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  }
+
+  async function startPolling() {
+    const hook = renderHook(() => {
+      const [items, setItems] = useState<GroceryItem[]>([]);
+      return useGoogleSheetsSync({
+        localItems: items, onItemsChange: setItems, autoSync: true, syncInterval: 60000,
+      });
+    });
+    await advance(0);
+    expect(engine.sync).toHaveBeenCalledOnce();
+    return hook;
+  }
+
+  it('slows down after quiet pulls and speeds up for remote changes without writes', async () => {
+    const hook = await startPolling();
+    await advance(14999);
+    expect(engine.sync).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(engine.sync).toHaveBeenCalledTimes(2);
+    await advance(29999);
+    expect(engine.sync).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(engine.sync).toHaveBeenCalledTimes(3);
+    await advance(59999);
+    expect(engine.sync).toHaveBeenCalledTimes(3);
+    engine.sync.mockResolvedValue({ items: [milk], deletions: new Map(), writtenRows: 0, appendedRows: 0 });
+    await advance(1);
+    expect(engine.sync).toHaveBeenCalledTimes(4);
+    await advance(14999);
+    expect(engine.sync).toHaveBeenCalledTimes(4);
+    await advance(1);
+    expect(engine.sync).toHaveBeenCalledTimes(5);
+    hook.unmount();
+    await advance(60000);
+    expect(engine.sync).toHaveBeenCalledTimes(5);
+  });
+
+  it('pauses while hidden or offline and resumes when visible and online', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    await startPolling();
+    visibility.mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await advance(90000);
+    expect(engine.sync).toHaveBeenCalledOnce();
+    network.mockReturnValue(false);
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange'));
+    await advance(90000);
+    expect(engine.sync).toHaveBeenCalledOnce();
+    network.mockReturnValue(true);
+    await act(async () => { window.dispatchEvent(new Event('online')); });
+    expect(engine.sync).toHaveBeenCalledTimes(2);
   });
 });

@@ -80,12 +80,34 @@ describe('sync engine: sheet structure', () => {
     const fake = createFakeSheets({ items: [['id', 'name', 'my-own-column'], ['milk', 'Milk', 'keep me']] });
     const engine = makeEngine(fake);
 
-    const structure = await engine.sync([item({ id: 'milk' })], []);
-    expect(structure.writtenRows).toBeGreaterThanOrEqual(0);
-
-    const ensured = await engine.ensureSheets();
-    expect(ensured.headerWarning).toMatch(/does not match/);
+    await expect(engine.sync([item({})], [])).rejects.toThrow('GroceryList!C1');
+    expect(fake.state.rowsFor('GroceryList')[1][2]).toBe('keep me');
     expect(fake.state.rowsFor('GroceryList')[0]).toEqual(['id', 'name', 'my-own-column']);
+  });
+
+  it('rechecks headers after setup and resumes after repair', async () => {
+    const fake = createFakeSheets();
+    const engine = makeEngine(fake);
+    await engine.sync([item({})], []);
+    const header = fake.state.rowsFor('Deletions')[0];
+    header[1] = 'notes';
+    await expect(engine.sync([], [{ id: 'milk', deletedAt: 200 }])).rejects.toThrow('Deletions!B1');
+    expect(dataRows(fake)).toHaveLength(1);
+    header[1] = 'deletedAt';
+    await engine.sync([], [{ id: 'milk', deletedAt: 200 }]);
+    expect(dataRows(fake)).toHaveLength(0);
+  });
+
+  it('propagates a second deletion after undo to a device with the restored item', async () => {
+    const fake = createFakeSheets();
+    const engine = makeEngine(fake);
+    await engine.sync([], [{ id: 'milk', deletedAt: 200 }]);
+    const restored = item({ revivedAt: 300, updatedAt: 300 });
+    await engine.sync([restored], []);
+    await engine.sync([], [{ id: 'milk', deletedAt: 400 }]);
+    const other = await makeEngine(fake, 'other').sync([restored], []);
+    expect(other.items).toEqual([]);
+    expect(dataRows(fake)).toEqual([]);
   });
 
   it('keeps an item another device added instead of blanking its row', async () => {
@@ -317,7 +339,7 @@ describe('sync engine: concurrency', () => {
     let injected = false;
     fake.api.getValues = async (sheetId, range) => {
       const values = await originalGet(sheetId, range);
-      if (!injected && range.includes('A2')) {
+      if (!injected && range.endsWith('!A1:K')) {
         injected = true;
         fake.state.rowsFor('GroceryList').push([
           'eggs',

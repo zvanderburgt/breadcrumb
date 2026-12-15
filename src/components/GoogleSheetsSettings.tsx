@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
+import { SyncBadge } from './SyncBadge'
 import { Separator } from '@/components/ui/separator'
-import { Label } from '@/components/ui/label'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
-import { CaretDown, CaretUp, Mailbox, FloppyDisk, CloudArrowUp, CloudArrowDown, CloudX, WarningCircle, CheckCircle, Spinner, Question, Link } from '@phosphor-icons/react'
+import { CaretDown, CaretUp, Mailbox, FloppyDisk, CloudArrowUp, CloudArrowDown, CloudX, WarningCircle, Spinner, Question, Link } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import type { SyncState } from '@/lib/types'
 
@@ -48,7 +47,8 @@ interface GoogleSheetsSettingsProps {
   onSubmitPairingCode?: (code: string) => Promise<{ ok: boolean; error?: string }>
   onDismissPairingCode?: () => void
   onUnpair?: () => void
-  standalone?: boolean
+  onClose?: () => void
+  isOnline?: boolean
 }
 
 function formatTime(ms: number | null): string {
@@ -65,57 +65,10 @@ function formatTime(ms: number | null): string {
   return date.toLocaleDateString()
 }
 
-function getStatusBadgeVariant(status: SyncState['status']): 'default' | 'secondary' | 'destructive' | 'outline' {
-  switch (status) {
-    case 'synced':
-      return 'default'
-    case 'syncing':
-    case 'connecting':
-      return 'secondary'
-    case 'error':
-      return 'destructive'
-    case 'conflict':
-      return 'destructive'
-    case 'disconnected':
-    default:
-      return 'outline'
-  }
-}
-
-function getStatusLabel(status: SyncState['status']): string {
-  switch (status) {
-    case 'synced':
-      return 'Synced'
-    case 'syncing':
-      return 'Syncing…'
-    case 'connecting':
-      return 'Connecting…'
-    case 'error':
-      return 'Error'
-    case 'conflict':
-      return 'Conflict'
-    case 'disconnected':
-    default:
-      return 'Disconnected'
-  }
-}
-
-function getStatusIcon(status: SyncState['status'], isSyncing: boolean) {
-  const spinClass = isSyncing ? 'animate-spin' : ''
-  switch (status) {
-    case 'synced':
-      return <CheckCircle size={12} weight="fill" className={spinClass} />
-    case 'syncing':
-    case 'connecting':
-      return <Spinner size={12} className={spinClass} />
-    case 'error':
-      return <WarningCircle size={12} weight="fill" className={spinClass} />
-    case 'conflict':
-      return <WarningCircle size={12} weight="fill" className={spinClass} />
-    case 'disconnected':
-    default:
-      return <CloudX size={12} className={spinClass} />
-  }
+function parseSheetId(input: string): string | undefined {
+  const value = input.trim()
+  if (/^[\w-]+$/.test(value)) return value
+  return value.match(/^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]+)(?:[/?#]|$)/i)?.[1]
 }
 
 export function GoogleSheetsSettings({
@@ -141,11 +94,15 @@ export function GoogleSheetsSettings({
   onSubmitPairingCode,
   onDismissPairingCode,
   onUnpair,
-  standalone = false,
+  onClose,
+  isOnline = true,
 }: GoogleSheetsSettingsProps) {
   const [showInstructions, setShowInstructions] = useState(false)
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false)
-  const [isSavingSheetId, setIsSavingSheetId] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+  const input = draft ?? sheetId
+  const parsedId = parseSheetId(input)
+  const hasChanges = !relayActive && parsedId !== sheetId && draft !== null
   const [relayPassword, setRelayPassword] = useState('')
   const [relayError, setRelayError] = useState<string | null>(null)
   const [isRelaySigningIn, setIsRelaySigningIn] = useState(false)
@@ -178,13 +135,9 @@ export function GoogleSheetsSettings({
   }
 
   const handleSaveSheetId = () => {
-    if (!sheetId.trim()) {
-      toast.error('Please enter a Sheet ID')
-      return
-    }
-    setIsSavingSheetId(true)
-    setSheetId(sheetId.trim())
-    setIsSavingSheetId(false)
+    if (!parsedId || !hasChanges) return
+    setSheetId(parsedId)
+    setDraft(null)
     toast.success('Sheet ID saved')
   }
 
@@ -208,8 +161,8 @@ export function GoogleSheetsSettings({
     onDisconnect()
   }
 
-  const isConnected = syncState.status !== 'disconnected' && syncState.status !== 'error'
-  const isSyncing = syncState.status === 'syncing' || syncState.status === 'connecting'
+  const isConnected = sessionActive && !needsReconnect && !relayNeedsAuth && syncState.status !== 'disconnected'
+  const isSyncing = syncState.status === 'syncing' || (isOnline && !relayNeedsAuth && syncState.status === 'connecting')
 
   const content = (
     <>
@@ -218,28 +171,15 @@ export function GoogleSheetsSettings({
         <div className="space-y-3">
           <h3 className="text-xs sm:text-sm font-semibold">Connection Status</h3>
           <div className="flex items-center gap-3 p-3 rounded-lg border bg-muted/30">
-            <Badge
-              variant={getStatusBadgeVariant(syncState.status)}
-              className="gap-1.5 px-2.5 py-1 text-xs font-semibold"
-            >
-              {getStatusIcon(syncState.status, isSyncing)}
-              {getStatusLabel(syncState.status)}
-            </Badge>
-            <div className="flex-1 min-w-0 text-xs sm:text-sm text-muted-foreground">
-              {syncState.lastError && (
-                <span className="text-destructive font-medium">{syncState.lastError}</span>
-              )}
-              {!syncState.lastError && syncState.status === 'synced' && (
-                <span>Last sync: {formatTime(lastSyncTime)}</span>
-              )}
-              {!syncState.lastError && syncState.status !== 'synced' && syncState.status !== 'disconnected' && (
-                <span>{syncState.status.charAt(0).toUpperCase() + syncState.status.slice(1)}…</span>
-              )}
-              {syncState.status === 'disconnected' && !syncState.lastError && (
-                <span>Not connected to Google Sheets</span>
-              )}
-            </div>
+            <SyncBadge status={syncState.status} pendingWrites={syncState.pendingWrites}
+              isOnline={isOnline} needsReconnect={needsReconnect || relayNeedsAuth} />
+            <span className="text-xs text-muted-foreground">
+              {isOnline ? `Last sync ${formatTime(lastSyncTime)}` : 'Changes stay on this device until you reconnect.'}
+            </span>
           </div>
+          {syncState.lastError && (
+            <p role="alert" className="text-sm text-destructive wrap-anywhere">{syncState.lastError}</p>
+          )}
           {/* Which credential, which spreadsheet, and what the last run moved.
               Two devices "synced" to different sheets look perfectly healthy
               without this line. */}
@@ -255,6 +195,38 @@ export function GoogleSheetsSettings({
 
         <Separator />
 
+        {/* Sync Controls */}
+        <div className="space-y-3">
+          <h3 className="text-xs sm:text-sm font-semibold">Sync Controls</h3>
+          <div className="space-y-2">
+            <Button
+              className={`w-full justify-start gap-2 ${TOUCH_TARGET}`}
+              onClick={handleSyncNow}
+              disabled={!isOnline || hasChanges || isSyncing || !isConnected}
+              variant={isConnected ? 'default' : 'outline'}
+            >
+              {isSyncing ? (
+                <>
+                  <Spinner size={14} className="animate-spin shrink-0" />
+                  <span>Syncing…</span>
+                </>
+              ) : (
+                <>
+                  <CloudArrowDown size={14} className="shrink-0" />
+                  <span>{syncState.status === 'error' ? 'Retry Sync' : 'Sync Now'}</span>
+                </>
+              )}
+            </Button>
+            {syncState.pendingWrites > 0 && (
+              <div className="text-xs text-accent-foreground bg-accent/10 border border-accent/20 rounded px-2 py-1">
+                {syncState.pendingWrites} pending change{syncState.pendingWrites !== 1 ? 's' : ''} to sync
+              </div>
+            )}
+          </div>
+        </div>
+
+        <Separator />
+
         {/* Google Account */}
         <div className="space-y-3">
           <h3 className="text-xs sm:text-sm font-semibold">Google Account</h3>
@@ -264,7 +236,7 @@ export function GoogleSheetsSettings({
               <div className="min-w-0">
                 <div className="text-sm font-medium truncate">
                   {relayActive
-                    ? 'Server relay connected'
+                    ? 'Server relay'
                     : isPaired
                       ? 'Paired device — syncing with its own token'
                       : userEmail ??
@@ -276,7 +248,7 @@ export function GoogleSheetsSettings({
                 </div>
                 {relayActive ? (
                   <div className="text-xs text-muted-foreground">
-                    Synced through this site's relay — no Google sign-in needed on this device
+                    This device uses the server’s Google connection.
                   </div>
                 ) : (sessionActive || needsReconnect || isPaired) && (
                   <div className="text-xs text-muted-foreground">
@@ -305,7 +277,7 @@ export function GoogleSheetsSettings({
               >
                 {isPaired ? 'Unpair' : 'Disconnect'}
               </Button>
-            ) : relayActive || isPaired ? null : (
+            ) : relayNeedsAuth || isPaired ? null : (
               <Button
                 size="sm"
                 onClick={() => {
@@ -320,7 +292,7 @@ export function GoogleSheetsSettings({
                     if (!ok) handleConnect()
                   })
                 }}
-                disabled={isSyncing || (!relayActive && !sheetId.trim())}
+                disabled={!isOnline || hasChanges || isSyncing || (!relayActive && !sheetId.trim())}
                 className={`shrink-0 ${TOUCH_TARGET}`}
               >
                 <CloudArrowUp size={14} className="mr-1.5 shrink-0" />
@@ -370,28 +342,33 @@ export function GoogleSheetsSettings({
           <div className="space-y-2">
             <div className="flex gap-2">
               <Input
-                value={sheetId}
-                onChange={(e) => setSheetId(e.target.value)}
-                placeholder="Enter Sheet ID from URL"
-                disabled={isSavingSheetId || relayActive}
+                value={relayActive ? sheetId : input}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Paste a Sheets URL or ID"
+                disabled={relayActive}
+                aria-invalid={Boolean(input && !parsedId)}
                 className="flex-1 min-w-0 pointer-coarse:min-h-11"
                 aria-label="Google Sheet ID"
               />
               <Button
                 size="sm"
                 onClick={handleSaveSheetId}
-                disabled={isSavingSheetId || !sheetId.trim()}
+                disabled={!hasChanges || !parsedId || isSyncing}
                 className={`shrink-0 ${TOUCH_TARGET}`}
               >
                 <FloppyDisk size={14} className="mr-1.5 shrink-0" />
-                <span className="truncate">{isSavingSheetId ? 'Saving…' : 'Save'}</span>
+                <span className="truncate">Save</span>
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
               {relayActive ? (
                 <>Set on the server (<code className="font-mono bg-muted px-1 rounded">SHEET_ID</code>) and enforced by the relay.</>
               ) : (
-                <>Found in the URL: <code className="font-mono bg-muted px-1 rounded wrap-anywhere">{'docs.google.com/spreadsheets/d/{SHEET_ID}/edit'}</code></>
+                <>{input && !parsedId
+                  ? 'Enter a Google Sheets URL or spreadsheet ID.'
+                  : hasChanges
+                    ? 'Save to sync your list with this spreadsheet.'
+                    : 'Paste a Google Sheets link or spreadsheet ID.'}</>
               )}
             </p>
           </div>
@@ -399,41 +376,6 @@ export function GoogleSheetsSettings({
 
         <Separator />
 
-        {/* Sync Controls */}
-        <div className="space-y-3">
-          <h3 className="text-xs sm:text-sm font-semibold">Sync Controls</h3>
-          <div className="space-y-2">
-            <Button
-              className={`w-full justify-start gap-2 ${TOUCH_TARGET}`}
-              onClick={handleSyncNow}
-              disabled={isSyncing || !isConnected}
-              variant={isConnected ? 'default' : 'outline'}
-            >
-              {isSyncing ? (
-                <>
-                  <Spinner size={14} className="animate-spin shrink-0" />
-                  <span>Syncing…</span>
-                </>
-              ) : (
-                <>
-                  <CloudArrowDown size={14} className="shrink-0" />
-                  <span>Sync Now</span>
-                </>
-              )}
-            </Button>
-            <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-              <span>Last sync</span>
-              <span className="font-mono">{formatTime(lastSyncTime)}</span>
-            </div>
-            {syncState.pendingWrites > 0 && (
-              <div className="text-xs text-accent-foreground bg-accent/10 border border-accent/20 rounded px-2 py-1">
-                {syncState.pendingWrites} pending change{syncState.pendingWrites !== 1 ? 's' : ''} to sync
-              </div>
-            )}
-          </div>
-        </div>
-
-        <Separator />
 
         {/* Device pairing */}
         <div className="space-y-3">
@@ -489,7 +431,7 @@ export function GoogleSheetsSettings({
                 variant="outline"
                 size="sm"
                 onClick={() => onStartPairing?.()}
-                disabled={!onStartPairing || !sheetId.trim()}
+                disabled={hasChanges || !onStartPairing || !sheetId.trim()}
                 className={`w-full justify-start gap-2 ${TOUCH_TARGET}`}
               >
                 <CloudArrowUp size={14} className="shrink-0" />
@@ -528,65 +470,25 @@ export function GoogleSheetsSettings({
                   </a> and create a new blank spreadsheet.</p>
                 </li>
                 <li className="space-y-1">
-                  <span className="font-medium text-foreground">Add header row</span>
-                  <p>In row 1, add these exact column headers:</p>
-                  <code className="block bg-muted p-2 rounded font-mono text-xs wrap-anywhere">
-                    id, name, checked, checkedAt, addedAt, category, quantity, updatedAt, updatedBy
-                  </code>
+                  <span className="font-medium text-foreground">Leave the sheet blank</span>
+                  <p>Breadcrumb creates the grocery and deletion tabs with their headers.</p>
                 </li>
                 <li className="space-y-1">
                   <span className="font-medium text-foreground">Share with both Google accounts</span>
                   <p>Click <strong>Share</strong> → add both Google accounts (yours + partner's) with <strong>Editor</strong> access.</p>
                 </li>
                 <li className="space-y-1">
-                  <span className="font-medium text-foreground">Copy the Sheet ID</span>
-                  <p>From the URL: <code className="font-mono bg-muted px-1 rounded wrap-anywhere">{'docs.google.com/spreadsheets/d/{SHEET_ID}/edit'}</code></p>
-                  <p>Copy the <code className="font-mono bg-muted px-1 rounded wrap-anywhere">{sheetId || 'SHEET_ID'}</code> part and paste it above.</p>
-                </li>
-                <li className="space-y-1">
-                  <span className="font-medium text-foreground">Click Connect</span>
-                  <p>Enter the Sheet ID above, click <strong>Connect</strong> to authorize, then click <strong>Sync Now</strong>.</p>
+                  <span className="font-medium text-foreground">Save and connect</span>
+                  <p>Paste the spreadsheet link above, select <strong>Save</strong>, then <strong>Connect</strong>.</p>
                 </li>
               </ol>
               <div className="pt-2 border-t flex items-center gap-2 text-primary">
                 <Question size={12} />
-                <span className="text-xs">Both accounts need Editor access for real-time sync to work.</span>
+                <span className="text-xs">Both accounts need Editor access to sync changes.</span>
               </div>
             </div>
           )}
         </div>
-
-        {syncState.status === 'error' && syncState.lastError && (
-          <AlertDialog open={true} onOpenChange={() => {}}>
-            <AlertDialogContent className="z-[1000]">
-              <AlertDialogHeader>
-                <AlertDialogTitle>Sync Error</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {syncState.lastError}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogAction
-                  onClick={() => {
-                    if (!needsReconnect) {
-                      onSyncNow()
-                      return
-                    }
-                    // The failure was the session, not the data: renew in place
-                    // from this tap, and only fall back to consent if Google
-                    // will not hand a token back without it.
-                    void onReconnect().then((ok) => {
-                      if (!ok) onConnect()
-                    })
-                  }}
-                >
-                  {needsReconnect ? 'Reconnect' : 'Retry Sync'}
-                </AlertDialogAction>
-                <AlertDialogCancel>Dismiss</AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        )}
 
         {syncState.status === 'conflict' && (
           <div className="p-3 bg-destructive/10 border border-destructive/20 rounded-lg text-sm text-destructive">
@@ -640,9 +542,9 @@ export function GoogleSheetsSettings({
     </>
   )
 
-  if (standalone) {
+  if (onClose) {
     return (
-      <Sheet open={true} onOpenChange={() => {}}>
+      <Sheet open onOpenChange={(open) => { if (!open) onClose() }}>
         <SheetContent side="right" className={`w-full sm:w-96 overflow-y-auto p-6 sm:p-8 ${SHEET_CLOSE_TOUCH}`}>
           <SheetHeader className="p-0 mb-6 sm:mb-8 pointer-coarse:pr-10">
             <SheetTitle className="flex items-center gap-2 text-lg sm:text-xl">

@@ -43,18 +43,17 @@ VITE_GOOGLE_CLIENT_ID=your-client-id-here.apps.googleusercontent.com
 2. Create a **new blank spreadsheet**
 3. Name it "Shared Grocery List" (or whatever you prefer)
 
-### 2. Set Up Column Headers
+### 2. Leave the spreadsheet blank
 
-In **Row 1**, add these exact headers in columns A through I:
+Breadcrumb creates the `GroceryList` and `Deletions` tabs on first sync. Keep custom columns outside A–K on the grocery tab and A–C on the deletion tab. If the column order changes, sync pauses and identifies the first unexpected header. Move any custom data out of the reserved columns before repairing the headers, then choose **Retry Sync**.
 
-| A | B | C | D | E | F | G | H | I |
-|---|---|---|---|---|---|---|---|---|
-| id | name | checked | checkedAt | addedAt | category | quantity | updatedAt | updatedBy |
+The current grocery headers in A–K are
 
-You can copy-paste this row:
 ```
-id	name	checked	checkedAt	addedAt	category	quantity	updatedAt	updatedBy
+id	name	checked	checkedAt	addedAt	category	quantity	updatedAt	updatedBy	isTombstone	revivedAt
 ```
+
+The deletion headers in A–C are `id`, `deletedAt`, and `deviceId`.
 
 ### 3. Share with Both Accounts
 
@@ -63,24 +62,19 @@ id	name	checked	checkedAt	addedAt	category	quantity	updatedAt	updatedBy
 3. Set permission to **Editor** (not Viewer or Commenter)
 4. Click **Send**
 
-### 4. Copy the Sheet ID
+### 4. Copy the spreadsheet link
 
-From the URL, copy the long string between `/d/` and `/edit`:
-```
-https://docs.google.com/spreadsheets/d/{THIS_IS_THE_SHEET_ID}/edit
-```
+Copy the URL from your address bar. You can also use just the ID between `/d/` and `/edit`.
 
 ---
 
 ## App Configuration
 
-### 1. Enter Sheet ID in App
+### 1. Save the spreadsheet
 
-1. Open the app
-2. Click the **gear icon** (Settings) in the header
-3. Scroll to **"Google Sheets Sync"** section
-3. Paste the Sheet ID in the input field
-4. Click **Save** (or just click Connect)
+1. Tap the sync badge in the app header or open **Settings → Google Sheets Sync**.
+2. Paste the link or ID into **Spreadsheet ID**.
+3. Choose **Save**. Editing the field alone leaves the current destination unchanged.
 
 ### 2. Connect Google Account
 
@@ -93,7 +87,7 @@ https://docs.google.com/spreadsheets/d/{THIS_IS_THE_SHEET_ID}/edit
 
 1. Click **Sync Now** button
 2. Wait for "Synced" status (green badge)
-3. The app will now auto-sync every 30 seconds when open
+3. The app sends local edits automatically. After connecting or receiving changes, it checks again in 15 seconds. Unchanged checks increase the delay to 30 seconds and then 60 seconds. Polling pauses while hidden or offline and resumes when the list is visible and online.
 
 ---
 
@@ -103,7 +97,7 @@ https://docs.google.com/spreadsheets/d/{THIS_IS_THE_SHEET_ID}/edit
 
 | Scenario | Behavior |
 |----------|----------|
-| **You add item** | Appears on wife's device within 30s (or click Sync Now) |
+| **You add item** | Appears on the other device on its next sync |
 | **Wife checks off item** | Shows as checked on your device |
 | **Both edit same item** | Last-write-wins (most recent change wins) |
 | **Offline** | Changes stored locally, sync when back online |
@@ -124,11 +118,15 @@ Each row represents a grocery item:
 
 ### Status Indicators
 
-In the app header, you'll see a badge:
-- 🟢 **Synced** - Up to date
-- 🟡 **Syncing...** - Sync in progress
-- 🔴 **Error** - Check Diagnostics panel for details
-- ⚪ **Offline** - Not connected
+Tap the header badge to see the last successful sync and recovery controls.
+
+- **Synced** means the last sync finished with no known changes waiting.
+- **Syncing…** means a connection or transfer is in progress.
+- **Pending** counts local changes waiting to sync.
+- **Local only** means Sheets is disconnected.
+- **Offline** means the device has lost its network connection.
+- **Reconnect** means sign-in needs attention.
+- **Sync error** opens details and recovery options.
 
 ---
 
@@ -148,8 +146,7 @@ In the app header, you'll see a badge:
 - Check OAuth authorized origins match your domain
 
 ### "Invalid Sheet ID"
-- Ensure you copied the correct ID from URL
-- Format: `1aBcD...` (44 characters, letters/numbers)
+- Paste the full Google Sheets link or copy the ID between `/d/` and `/edit`.
 
 ### Changes not appearing on other device
 - Click **Sync Now** manually
@@ -244,7 +241,7 @@ If you encounter issues:
 1. Check browser DevTools console for errors
 2. Verify all setup steps above
 3. Check Google Cloud Console → APIs → Sheets API → Metrics for quota usage
-4. The app uses minimal API calls (batch reads/writes, 30s polling)
+4. The app uses minimal API calls (batch reads/writes, adaptive polling every 15–60 seconds)
 
 ---
 

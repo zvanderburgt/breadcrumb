@@ -15,7 +15,7 @@ interface GrocerySectionProps {
   onToggle: (id: string) => void
   onDelete: (id: string) => void
   onEdit: (id: string, name: string) => void
-  onQuantityChange: (id: string, quantity: number) => void
+  onAdjustQuantity: (id: string, delta: -1 | 1) => void
   onCategoryChange: (id: string, category?: StoreCategory) => void
   onRenameSection?: (sectionId: string, newName: string) => void
   showConfidence?: boolean
@@ -68,7 +68,7 @@ export const GrocerySection = memo(function GrocerySection({
   onToggle, 
   onDelete, 
   onEdit,
-  onQuantityChange,
+  onAdjustQuantity,
   onCategoryChange,
   onRenameSection,
   showConfidence = true,
@@ -216,7 +216,7 @@ export const GrocerySection = memo(function GrocerySection({
                       onToggle={onToggle}
                       onDelete={onDelete}
                       onEdit={onEdit}
-                      onQuantityChange={onQuantityChange}
+                      onAdjustQuantity={onAdjustQuantity}
                       onCategoryChange={onCategoryChange}
                       learnedBrands={learnedBrands}
                     />
