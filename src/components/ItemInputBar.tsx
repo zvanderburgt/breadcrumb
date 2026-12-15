@@ -101,6 +101,7 @@ export const ItemInputBar = memo(function ItemInputBar({
           */}
           <Input
             id="new-item-input"
+            aria-label="Add grocery item"
             value={newItemName}
             onChange={(e) => onNewItemNameChange(e.target.value)}
             onKeyPress={onKeyPress}
@@ -136,7 +137,7 @@ export const ItemInputBar = memo(function ItemInputBar({
           </Button>
           <Button
             onClick={onAddItem}
-            disabled={isListening}
+            disabled={isListening || !newItemName.trim()}
             size="icon"
             className="h-11 w-11 rounded-full bg-primary hover:bg-primary/90"
             title="Add item"

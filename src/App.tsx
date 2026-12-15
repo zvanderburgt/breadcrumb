@@ -22,6 +22,7 @@ const FavoritesDialog = lazy(() => import('@/components/FavoritesDialog').then(m
 const LearningTipDialog = lazy(() => import('@/components/LearningTipDialog').then(m => ({ default: m.LearningTipDialog })))
 const BrandTrainingDialog = lazy(() => import('@/components/BrandTrainingDialog').then(m => ({ default: m.BrandTrainingDialog })))
 const StatsView = lazy(() => import('@/components/StatsView').then(m => ({ default: m.StatsView })))
+const GoogleSheetsSettings = lazy(() => import('@/components/GoogleSheetsSettings').then(m => ({ default: m.GoogleSheetsSettings })))
 const DiagnosticsPanel = lazy(() => import('@/components/DiagnosticsPanel').then(m => ({ default: m.DiagnosticsPanel })))
 const InstallBanner = lazy(() => import('@/components/InstallBanner').then(m => ({ default: m.InstallBanner })))
 import { Button } from '@/components/ui/button'
@@ -48,7 +49,7 @@ const SectionItem = memo(function SectionItem({
   onToggle, 
   onDelete, 
   onEdit, 
-  onQuantityChange, 
+  onAdjustQuantity,
   onCategoryChange,
   onRenameSection, 
   showConfidence, 
@@ -61,7 +62,7 @@ const SectionItem = memo(function SectionItem({
   onToggle: (id: string) => void
   onDelete: (id: string) => void
   onEdit: (id: string, name: string) => void
-  onQuantityChange: (id: string, quantity: number) => void
+  onAdjustQuantity: (id: string, delta: -1 | 1) => void
   onCategoryChange: (id: string, category?: StoreCategory) => void
   onRenameSection: (sectionId: string, newName: string) => void
   showConfidence: boolean
@@ -85,7 +86,7 @@ const SectionItem = memo(function SectionItem({
         onToggle={onToggle}
         onDelete={onDelete}
         onEdit={onEdit}
-        onQuantityChange={onQuantityChange}
+        onAdjustQuantity={onAdjustQuantity}
         onCategoryChange={onCategoryChange}
         onRenameSection={onRenameSection}
         showConfidence={showConfidence}
@@ -125,6 +126,7 @@ function App() {
   const [isBrandTrainingOpen, setIsBrandTrainingOpen] = useState(false)
   const [showLearningTip, setShowLearningTip] = useLocalStorage<boolean>('show-learning-tip', true)
   const [showStats, setShowStats] = useState(false)
+  const [isSyncOpen, setIsSyncOpen] = useState(false)
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const pwaInstall = usePWAInstall()
   const [sections, setSections] = useState<Section[]>([])
@@ -235,7 +237,7 @@ function App() {
     // A "Pair a device" return mints a code and drops the user back on the list.
     // The code only renders inside the settings sheet, so open it for them:
     // otherwise the ten-minute clock runs on a code nobody saw.
-    if (googleSheetsSync.pairingCode) setIsDiagnosticsOpen(true)
+    if (googleSheetsSync.pairingCode) setIsSyncOpen(true)
   }, [googleSheetsSync.pairingCode])
 
   useEffect(() => {
@@ -530,11 +532,13 @@ function App() {
     )
   }, [setItems, googleSheetsSync.userEmail])
 
-  const handleQuantityChange = useCallback((id: string, quantity: number) => {
+  const handleAdjustQuantity = useCallback((id: string, delta: -1 | 1) => {
     const userId = googleSheetsSync.userEmail || 'local'
     setItems(currentItems =>
       (currentItems ?? []).map(item =>
-        item.id === id ? prepareItemForMutation(item, userId, { quantity }) : item
+        item.id === id
+          ? prepareItemForMutation(item, userId, { quantity: Math.max(1, (item.quantity ?? 1) + delta) })
+          : item
       )
     )
   }, [setItems, googleSheetsSync.userEmail])
@@ -1150,6 +1154,9 @@ function App() {
             canToggleLearningProgress={safeTrips.length > 0}
             learningProgressVisible={showLearningProgressNearSearch}
             onToggleLearningProgress={() => setShowLearningProgressNearSearch(current => !current)}
+            onSyncClick={() => setIsSyncOpen(true)}
+            pendingWrites={syncState.pendingWrites}
+            needsReconnect={googleSheetsSync.needsReconnect || googleSheetsSync.relayNeedsAuth}
             googleSheetsSyncStatus={syncState?.status}
             googleSheetsLastSync={syncState?.lastSyncAt}
           />
@@ -1317,7 +1324,7 @@ function App() {
                     onToggle={toggleItem}
                     onDelete={deleteItem}
                     onEdit={editItem}
-                    onQuantityChange={handleQuantityChange}
+                    onAdjustQuantity={handleAdjustQuantity}
                     onCategoryChange={handleCategoryChange}
                     onRenameSection={handleRenameSection}
                     showConfidence={hasLearningData && (showConfidenceIndicators ?? true)}
@@ -1387,30 +1394,37 @@ function App() {
           onOpenBrandTraining={() => setIsBrandTrainingOpen(true)}
           onOpenStats={() => setShowStats(true)}
           onOpenLearningTip={() => setShowLearningTip(true)}
-          // Google Sheets sync props
-          sheetId={googleSheetsSync.config?.sheetId ?? ''}
-          setSheetId={(id) => googleSheetsSync.setConfig({ sheetId: id })}
-          syncState={googleSheetsSync.syncState}
-          onConnect={googleSheetsSync.connect}
-          onReconnect={googleSheetsSync.reconnect}
-          needsReconnect={googleSheetsSync.needsReconnect}
-          sessionActive={googleSheetsSync.isSignedIn}
-          relayActive={googleSheetsSync.usingRelay}
-          relayNeedsAuth={googleSheetsSync.relayNeedsAuth}
-          onRelayLogin={googleSheetsSync.relayLogin}
-          isPaired={googleSheetsSync.isPaired}
-          pairingCode={googleSheetsSync.pairingCode}
-          pairingExpiresAt={googleSheetsSync.pairingExpiresAt}
-          pairingError={googleSheetsSync.pairingError}
-          onStartPairing={googleSheetsSync.startPairing}
-          onSubmitPairingCode={googleSheetsSync.submitPairingCode}
-          onDismissPairingCode={googleSheetsSync.dismissPairingCode}
-          onUnpair={googleSheetsSync.unpair}
-          onDisconnect={googleSheetsSync.disconnect}
-          onSyncNow={googleSheetsSync.syncNow}
-          userEmail={googleSheetsSync.userEmail}
-          lastSyncTime={googleSheetsSync.lastSyncTime}
+          onOpenSync={() => setIsSyncOpen(true)}
         />
+
+        {isSyncOpen && (
+          <GoogleSheetsSettings
+            onClose={() => setIsSyncOpen(false)}
+            isOnline={isOnline}
+            sheetId={googleSheetsSync.config?.sheetId ?? ''}
+            setSheetId={(id) => googleSheetsSync.setConfig({ sheetId: id })}
+            syncState={googleSheetsSync.syncState}
+            onConnect={googleSheetsSync.connect}
+            onReconnect={googleSheetsSync.reconnect}
+            needsReconnect={googleSheetsSync.needsReconnect}
+            sessionActive={googleSheetsSync.isSignedIn}
+            relayActive={googleSheetsSync.usingRelay}
+            relayNeedsAuth={googleSheetsSync.relayNeedsAuth}
+            onRelayLogin={googleSheetsSync.relayLogin}
+            isPaired={googleSheetsSync.isPaired}
+            pairingCode={googleSheetsSync.pairingCode}
+            pairingExpiresAt={googleSheetsSync.pairingExpiresAt}
+            pairingError={googleSheetsSync.pairingError}
+            onStartPairing={googleSheetsSync.startPairing}
+            onSubmitPairingCode={googleSheetsSync.submitPairingCode}
+            onDismissPairingCode={googleSheetsSync.dismissPairingCode}
+            onUnpair={googleSheetsSync.unpair}
+            onDisconnect={googleSheetsSync.disconnect}
+            onSyncNow={googleSheetsSync.syncNow}
+            userEmail={googleSheetsSync.userEmail}
+            lastSyncTime={googleSheetsSync.lastSyncTime}
+          />
+        )}
       </Suspense>
 
       <Dialog

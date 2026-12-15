@@ -31,12 +31,12 @@ interface GroceryItemProps {
   onToggle: (id: string) => void
   onDelete: (id: string) => void
   onEdit: (id: string, name: string) => void
-  onQuantityChange: (id: string, quantity: number) => void
+  onAdjustQuantity: (id: string, delta: -1 | 1) => void
   onCategoryChange?: (id: string, category?: StoreCategory) => void
   learnedBrands?: LearnedBrand[]
 }
 
-export const GroceryItemComponent = memo(function GroceryItemComponent({ item, onToggle, onDelete, onEdit, onQuantityChange, onCategoryChange, learnedBrands }: GroceryItemProps) {
+export const GroceryItemComponent = memo(function GroceryItemComponent({ item, onToggle, onDelete, onEdit, onAdjustQuantity, onCategoryChange, learnedBrands }: GroceryItemProps) {
   const shouldReduceMotion = useReducedMotion()
   const [isRenameOpen, setIsRenameOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
@@ -50,12 +50,12 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
     : { duration: 0.22, ease: [0.16, 1, 0.3, 1] as const }
 
   const handleIncrement = () => {
-    onQuantityChange(item.id, quantity + 1)
+    onAdjustQuantity(item.id, 1)
   }
 
   const handleDecrement = () => {
     if (quantity > 1) {
-      onQuantityChange(item.id, quantity - 1)
+      onAdjustQuantity(item.id, -1)
     }
   }
 
@@ -93,7 +93,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
         */}
         <label
           htmlFor={`item-${item.id}`}
-          className="flex flex-1 min-w-0 items-start gap-3 min-h-12 cursor-pointer select-none rounded-lg px-3 py-2.5"
+          className="flex flex-1 min-w-0 items-start gap-2 min-h-12 cursor-pointer select-none rounded-lg pl-3 pr-1 py-2.5"
         >
           <Checkbox
             id={`item-${item.id}`}
@@ -104,30 +104,44 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
             aria-label={quantity === 1 ? item.name : `${item.name}, quantity ${quantity}`}
             className="h-6 w-6 shrink-0 mt-0.5"
           />
-          {/* Name and quantity chip share one wrapping line, so the chip sits
-              next to the name instead of drifting to the row edge. */}
-          <span className="flex flex-1 min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <span
-              className={cn(
-                'min-w-0 text-base font-medium tracking-wide whitespace-normal wrap-break-word leading-snug',
-                item.checked && 'line-through text-muted-foreground'
-              )}
-            >
-              {item.name}
-            </span>
-            {quantity !== 1 && (
-              // Quantity 1 is the default, so only the interesting value is shown
-              <span
-                aria-hidden="true"
-                className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums leading-4 text-muted-foreground"
-              >
-                ×{quantity}
-              </span>
+          <span
+            className={cn(
+              'min-w-0 text-base font-medium tracking-wide whitespace-normal wrap-anywhere leading-snug',
+              item.checked && 'line-through text-muted-foreground'
             )}
+          >
+            {item.name}
           </span>
         </label>
 
         <div className="flex items-center pr-0.5">
+          <div role="group" aria-label={`Quantity for ${item.name}`}
+            className="flex items-center rounded-full bg-muted/60">
+            {quantity > 1 && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-9 rounded-full pointer-coarse:size-11"
+                aria-label={`Decrease quantity of ${item.name}`}
+                onClick={handleDecrement}
+              >
+                <Minus aria-hidden="true" />
+              </Button>
+            )}
+            <span aria-live="polite" aria-atomic="true" className="text-sm font-semibold tabular-nums">
+              <span className="sr-only">{item.name}, quantity {quantity}</span>
+              {quantity > 1 && <span aria-hidden="true">×{quantity}</span>}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-9 rounded-full text-primary pointer-coarse:size-11"
+              aria-label={`Increase quantity of ${item.name}`}
+              onClick={handleIncrement}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+          </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -135,21 +149,12 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
                 size="icon"
                 className="h-11 w-11 text-muted-foreground hover:text-foreground shrink-0"
                 title="Item actions"
-                aria-label="Item actions"
+                aria-label={`Actions for ${item.name}`}
               >
                 <DotsThree className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={handleIncrement}>
-                <Plus className="h-4 w-4" />
-                Increase quantity
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={handleDecrement} disabled={quantity <= 1}>
-                <Minus className="h-4 w-4" />
-                Decrease quantity
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
               {onCategoryChange && (
                 <DropdownMenuItem onSelect={openRecategorizeDialog}>
                   <ArrowsClockwise className="h-4 w-4" />

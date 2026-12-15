@@ -1,8 +1,10 @@
 import { memo } from 'react'
+import { SyncBadge } from './SyncBadge'
+import type { SyncState } from '@/lib/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { GearSix, DeviceMobile, Brain, CloudArrowUp, SpinnerBall, CheckCircle, WarningCircle, CloudSlash } from '@phosphor-icons/react'
+import { GearSix, DeviceMobile, Brain } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 
 interface AppHeaderProps {
@@ -22,8 +24,11 @@ interface AppHeaderProps {
   learningProgressVisible: boolean
   onToggleLearningProgress: () => void
   // Google Sheets sync status
-  googleSheetsSyncStatus?: 'disconnected' | 'connecting' | 'synced' | 'syncing' | 'conflict' | 'error'
+  googleSheetsSyncStatus?: SyncState['status']
   googleSheetsLastSync?: number
+  onSyncClick?: () => void
+  pendingWrites?: number
+  needsReconnect?: boolean
 }
 
 /**
@@ -44,6 +49,9 @@ export const AppHeader = memo(function AppHeader({
   onToggleLearningProgress,
   googleSheetsSyncStatus,
   googleSheetsLastSync,
+  onSyncClick,
+  pendingWrites,
+  needsReconnect,
 }: AppHeaderProps) {
   const shouldReduceMotion = useReducedMotion()
   const readinessLabel = !isOnline
@@ -60,33 +68,13 @@ export const AppHeader = memo(function AppHeader({
       ? 'border-primary/20 bg-primary/10 text-primary'
       : 'border-border bg-muted text-muted-foreground'
 
+  const readinessVisibility = !googleSheetsSyncStatus ? undefined : isOnline ? 'max-sm:hidden' : 'hidden'
   const readinessDetail = pwaStatusLabel
   const badgeTransition = shouldReduceMotion
     ? { duration: 0 }
     : { duration: 0.24, ease: [0.16, 1, 0.3, 1] as const }
 
   const unresolvedLabel = unresolvedItems === 1 ? 'item left' : 'items left'
-
-  // Google Sheets sync status indicator
-  const getSyncStatusConfig = (status: AppHeaderProps['googleSheetsSyncStatus']) => {
-    switch (status) {
-      case 'synced':
-        return { label: 'Synced', icon: CheckCircle, colorClass: 'text-green-600 dark:text-green-400', variant: 'default' as const }
-      case 'syncing':
-      case 'connecting':
-        return { label: 'Syncing…', icon: SpinnerBall, colorClass: 'text-yellow-600 dark:text-yellow-400', variant: 'secondary' as const }
-      case 'error':
-        return { label: 'Error', icon: WarningCircle, colorClass: 'text-red-600 dark:text-red-400', variant: 'destructive' as const }
-      case 'conflict':
-        return { label: 'Conflict', icon: WarningCircle, colorClass: 'text-red-600 dark:text-red-400', variant: 'destructive' as const }
-      case 'disconnected':
-      default:
-        return { label: 'Offline', icon: CloudSlash, colorClass: 'text-muted-foreground', variant: 'outline' as const }
-    }
-  }
-
-  const syncStatusConfig = getSyncStatusConfig(googleSheetsSyncStatus ?? 'disconnected')
-  const SyncStatusIcon = syncStatusConfig.icon
 
   return (
     /*
@@ -114,6 +102,7 @@ export const AppHeader = memo(function AppHeader({
             <div className="flex items-center gap-2 [@media(max-height:500px)]:hidden">
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
+                  className={readinessVisibility}
                   key={readinessLabel}
                   initial={shouldReduceMotion ? false : { opacity: 0, y: -6, filter: 'blur(6px)' }}
                   animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }}
@@ -152,14 +141,16 @@ export const AppHeader = memo(function AppHeader({
 
               {/* Google Sheets Sync Status */}
               {googleSheetsSyncStatus !== undefined && (
-                <Badge
-                  variant={syncStatusConfig.variant}
-                  className={`gap-1.5 px-2.5 py-1 text-xs font-semibold ${syncStatusConfig.colorClass}`}
+                <button
+                  type="button"
+                  onClick={onSyncClick ?? onSettingsClick}
+                  aria-haspopup="dialog"
+                  className="inline-flex min-h-11 items-center rounded-full hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                   title={googleSheetsLastSync ? `Last sync: ${new Date(googleSheetsLastSync).toLocaleTimeString()}` : 'Google Sheets sync'}
                 >
-                  <SyncStatusIcon className="h-3 w-3" />
-                  {syncStatusConfig.label}
-                </Badge>
+                  <span className="sr-only">Google Sheets sync, </span>
+                  <SyncBadge status={googleSheetsSyncStatus} isOnline={isOnline} pendingWrites={pendingWrites} needsReconnect={needsReconnect} />
+                </button>
               )}
             </div>
           </div>

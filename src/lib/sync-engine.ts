@@ -57,8 +57,6 @@ export interface SyncEngineDeps {
 export interface SheetStructure {
   itemsTab: boolean;
   deletionsTab: boolean;
-  /** Set when a header row exists but does not match what this build expects. */
-  headerWarning?: string;
 }
 
 export interface SyncResult {
@@ -209,14 +207,6 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       );
       return;
     }
-    if (sheet === deps.getConfig().sheetName && !headerMatches(existing[0], header)) {
-      // Never rewrite a mismatched header: that used to wipe a user-added column
-      // (or a localized one) with no warning. Report it instead.
-      cachedStructure = {
-        ...(cachedStructure ?? { itemsTab: true, deletionsTab: false }),
-        headerWarning: `Header row in "${sheet}" does not match this version. Sync continues, but a column may be missing.`,
-      };
-    }
   }
 
   async function ensureSheets(): Promise<SheetStructure> {
@@ -236,13 +226,12 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       structure.deletionsTab = refreshed.structure.deletionsTab;
     }
 
-    cachedStructure = { ...structure };
-    cachedKey = key;
-
     await writeHeaderIfEmpty(sheetName, ITEM_HEADER, ITEM_LAST_COLUMN);
     await writeHeaderIfEmpty(deletionsSheetName, DELETION_HEADER, DELETION_LAST_COLUMN);
 
-    return cachedStructure ?? structure;
+    cachedStructure = structure;
+    cachedKey = key;
+    return structure;
   }
 
   async function sync(localItems: GroceryItem[], pendingDeletions: DeletionRecord[]): Promise<SyncResult> {
@@ -252,10 +241,14 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
 
     await ensureSheets();
 
-    const [itemRows, deletionRows] = await Promise.all([
-      deps.api.getValues(sheetId, `${quoteSheetName(sheetName)}!A2:${ITEM_LAST_COLUMN}`),
-      deps.api.getValues(sheetId, `${quoteSheetName(deletionsSheetName)}!A2:${DELETION_LAST_COLUMN}`),
+    const [[itemHeader, ...itemRows], [deletionHeader, ...deletionRows]] = await Promise.all([
+      deps.api.getValues(sheetId, `${quoteSheetName(sheetName)}!A1:${ITEM_LAST_COLUMN}`),
+      deps.api.getValues(sheetId, `${quoteSheetName(deletionsSheetName)}!A1:${DELETION_LAST_COLUMN}`),
     ]);
+
+    // Validate the same snapshot we plan writes against, even after setup is cached.
+    validateHeader(sheetName, itemHeader, ITEM_HEADER, 9);
+    validateHeader(deletionsSheetName, deletionHeader, DELETION_HEADER);
 
     const located = rowsToLocatedItems(itemRows, { now: timestamp, firstRowNumber: 2 });
 
@@ -295,9 +288,9 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       });
     }
 
-    const recordedIds = new Set(remoteDeletions.map((record) => record.id));
+    const recorded = dedupeDeletions(remoteDeletions);
     const deletionsToAppend = [...dedupeDeletions([...pendingDeletions, ...legacyTombstones]).values()]
-      .filter((record) => !recordedIds.has(record.id))
+      .filter((record) => record.deletedAt > (recorded.get(record.id)?.deletedAt ?? 0))
       .map(deletionToRow);
 
     if (deletionsToAppend.length > 0) {
@@ -320,11 +313,18 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
   return { ensureSheets, sync };
 }
 
-function headerMatches(actual: unknown[], expected: readonly string[]): boolean {
-  for (let index = 0; index < expected.length; index += 1) {
-    const cell = actual[index];
-    if (cell === undefined || cell === '') continue;
-    if (String(cell).trim() !== expected[index]) return false;
+function validateHeader(
+  sheet: string,
+  actual: unknown[] = [],
+  expected: readonly string[],
+  required = expected.length
+): void {
+  // Older grocery sheets end at updatedBy or isTombstone.
+  const mismatch = expected.findIndex((name, index) =>
+    index < Math.max(required, actual.length) && String(actual[index] ?? '').trim() !== name
+  );
+  if (mismatch >= 0) {
+    const cell = String.fromCharCode(65 + mismatch) + '1';
+    throw new Error(`Sync paused. Expected "${expected[mismatch]}" in ${sheet}!${cell}. Check the column order and retry.`);
   }
-  return true;
 }

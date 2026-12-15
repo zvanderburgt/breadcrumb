@@ -15,7 +15,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocalStorage } from './use-local-storage';
 import type { GoogleSheetsConfig, SyncState, GroceryItem } from '@/lib/types';
-import { mergeItems, type DeletionRecord } from '@/lib/sync-model';
+import { applyDeletions, dedupeDeletions, mergeItems, type DeletionRecord } from '@/lib/sync-model';
 import { createSheetsApi, SheetsError } from '@/lib/sheets-api';
 import { createSyncEngine, type SyncEngine } from '@/lib/sync-engine';
 import { RELAY_BASE_URL, probeRelay } from '@/lib/sync-relay';
@@ -66,6 +66,7 @@ function getGoogleClientId(): string {
 }
 
 const MIN_SYNC_INTERVAL_MS = 5000;
+const ACTIVE_POLL_MS = 15000;
 const LOCAL_CHANGE_DEBOUNCE_MS = 1000;
 const MAX_QUOTA_RESCHEDULE_MS = 60000;
 
@@ -153,6 +154,7 @@ interface UseGoogleSheetsSyncOptions {
   onItemsChange: (items: GroceryItem[] | ((prev: GroceryItem[] | undefined) => GroceryItem[])) => void;
   userEmail?: string;
   autoSync?: boolean;
+  /** Maximum interval between successful, unchanged polls in milliseconds. */
   syncInterval?: number;
 }
 
@@ -245,6 +247,8 @@ export function useGoogleSheetsSync({
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const lastSyncedRef = useRef<Map<string, string>>(new Map());
   const lastSyncAtRef = useRef(0);
+  const pollDelayRef = useRef(0);
+  const [nextPollAt, setNextPollAt] = useState(0);
   const debounceRef = useRef<number | null>(null);
   const retryRef = useRef<number | null>(null);
   const quotaReschedulesRef = useRef(0);
@@ -352,14 +356,14 @@ export function useGoogleSheetsSync({
    */
   const countPendingWrites = useCallback((): number => {
     const current = signatureMap(itemsRef.current);
-    let pending = 0;
+    const pending = new Set(readPendingDeletions().map((record) => record.id));
     for (const [id, signature] of current) {
-      if (lastSyncedRef.current.get(id) !== signature) pending += 1;
+      if (lastSyncedRef.current.get(id) !== signature) pending.add(id);
     }
     for (const id of lastSyncedRef.current.keys()) {
-      if (!current.has(id)) pending += 1;
+      if (!current.has(id)) pending.add(id);
     }
-    return pending;
+    return pending.size;
   }, []);
 
   /**
@@ -450,7 +454,9 @@ export function useGoogleSheetsSync({
     // Offline: keep the intent, drop the request. A visibility/online listener
     // picks it up again; hammering a dead network just produced error toasts.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      writeDirtyFlag(true);
+      const pendingWrites = countPendingWrites();
+      writeDirtyFlag(pendingWrites > 0);
+      setSyncState((prev) => ({ ...prev, pendingWrites }));
       return;
     }
 
@@ -481,29 +487,43 @@ export function useGoogleSheetsSync({
         );
         if (!isMountedRef.current) return;
 
-        // Fold the result into the list as it is *now*, so an edit made while
-        // the request was in flight survives the round trip.
-        onItemsChange((current) => mergeItems(current ?? [], result.items).merged);
+        // A second delete during this request still needs to be sent. Only
+        // acknowledge records covered by the snapshot, never by ID alone.
+        const sent = dedupeDeletions(deletionsSnapshot);
+        const remaining = readPendingDeletions().filter(
+          (record) => record.deletedAt > (sent.get(record.id)?.deletedAt ?? 0)
+        );
+        writePendingDeletions(remaining);
+        const ledger = dedupeDeletions([...result.deletions.values(), ...remaining]);
+        onItemsChange((current) => {
+          const local = applyDeletions(current ?? [], ledger).items;
+          const remote = applyDeletions(result.items, ledger).items;
+          return mergeItems(local, remote).merged;
+        });
 
-        removePendingDeletions(deletionsSnapshot.map((record) => record.id));
-        lastSyncedRef.current = signatureMap(result.items);
+        // Compare the merged snapshot to the last confirmation. A remote edit
+        // or deletion can change the list without causing a single sheet write.
+        const confirmed = signatureMap(result.items);
+        const previous = lastSyncedRef.current;
+        const changed = !lastSyncAtRef.current || confirmed.size !== previous.size ||
+          result.writtenRows > 0 || result.appendedRows > 0 || result.appendedDeletions > 0 ||
+          result.items.some((item) => previous.get(item.id) !== confirmed.get(item.id));
+        lastSyncedRef.current = confirmed;
         lastSyncAtRef.current = Date.now();
-        writeDirtyFlag(false);
+        const idleDelay = Math.max(MIN_SYNC_INTERVAL_MS, syncInterval);
+        pollDelayRef.current = Math.min(idleDelay, changed ? ACTIVE_POLL_MS : pollDelayRef.current * 2);
+        setNextPollAt(lastSyncAtRef.current + pollDelayRef.current);
         quotaReschedulesRef.current = 0;
         errorToastedRef.current = false;
         authToastedRef.current = false;
         setNeedsReconnect(false);
 
-        // A header that does not match this build is reported, not rewritten.
-        // ensureSheets() is memoized per engine, so this is a cached read.
-        const structure = await getEngine().ensureSheets();
-        if (structure.headerWarning) setError(structure.headerWarning);
-
+        // The local-change effect reconciles the count against the committed
+        // list, including edits that happened during the request.
         setSyncState({
           status: 'synced',
           lastSyncAt: lastSyncAtRef.current,
-          pendingWrites: 0,
-          lastError: structure.headerWarning,
+          pendingWrites: remaining.length,
           lastRun: {
             pushed: result.writtenRows + result.appendedRows,
             received: result.items.length,
@@ -513,6 +533,9 @@ export function useGoogleSheetsSync({
         if (!isMountedRef.current) return;
         const message = err instanceof Error ? err.message : 'Sync failed';
 
+        // Leave short quota retries to the existing backoff, away from fast polling.
+        pollDelayRef.current = Math.max(MAX_QUOTA_RESCHEDULE_MS, syncInterval);
+        setNextPollAt(Date.now() + pollDelayRef.current);
         setError(message);
         setSyncState((prev) => ({
           ...prev,
@@ -602,7 +625,7 @@ export function useGoogleSheetsSync({
 
     syncPromiseRef.current = run;
     return run;
-  }, [countPendingWrites, getEngine, onItemsChange]);
+  }, [countPendingWrites, getEngine, onItemsChange, syncInterval]);
 
   /**
    * Turn a pairing return into a code the other device can type. Deliberately
@@ -818,7 +841,7 @@ export function useGoogleSheetsSync({
   // First sync after connecting, and after any reload that left work behind.
   useEffect(() => {
     if (!config?.sheetId || !config.syncEnabled || !signedIn) return;
-    if (syncState.status === 'synced' || syncState.status === 'syncing') return;
+    if (syncState.status === 'syncing') return;
 
     // Baseline for "already pushed": everything on screen, unless a previous run
     // left unsynced changes behind (in which case everything counts as pending).
@@ -837,7 +860,9 @@ export function useGoogleSheetsSync({
   useEffect(() => {
     if (!config?.sheetId || !config.syncEnabled || !signedIn) return;
 
-    if (countPendingWrites() === 0) {
+    const pendingWrites = countPendingWrites();
+    setSyncState((prev) => prev.pendingWrites === pendingWrites ? prev : { ...prev, pendingWrites });
+    if (pendingWrites === 0) {
       writeDirtyFlag(false);
       return;
     }
@@ -856,35 +881,35 @@ export function useGoogleSheetsSync({
         debounceRef.current = null;
       }
     };
-  }, [localItems, config?.sheetId, config?.syncEnabled, signedIn, countPendingWrites, syncNow]);
+  }, [localItems, syncState.lastSyncAt, config?.sheetId, config?.syncEnabled, signedIn, countPendingWrites, syncNow]);
 
-  // Periodic pull while the tab is visible; immediate pull when the tab comes
-  // back or the network returns.
+  // One timer per completed sync. Local pushes also reset the deadline.
   useEffect(() => {
-    if (!autoSync || !config?.syncEnabled || !signedIn) return;
+    if (!autoSync || !config?.sheetId || !config.syncEnabled || !signedIn) return;
 
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
-      if (!isMountedRef.current || syncPromiseRef.current) return;
-      void syncNow();
-    }, syncInterval);
-
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void syncNow();
+    let timer: number | undefined;
+    const available = () => document.visibilityState === 'visible' && navigator.onLine !== false;
+    const poll = () => {
+      if (available() && isMountedRef.current && !syncPromiseRef.current) void syncNow();
     };
-    const onOnline = () => {
-      if (isMountedRef.current) void syncNow();
+    const onAvailabilityChange = () => {
+      window.clearTimeout(timer);
+      poll();
     };
 
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', onOnline);
-
+    if (available() && nextPollAt) {
+      timer = window.setTimeout(poll, Math.max(0, nextPollAt - Date.now()));
+    }
+    document.addEventListener('visibilitychange', onAvailabilityChange);
+    window.addEventListener('online', onAvailabilityChange);
+    window.addEventListener('offline', onAvailabilityChange);
     return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', onOnline);
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onAvailabilityChange);
+      window.removeEventListener('online', onAvailabilityChange);
+      window.removeEventListener('offline', onAvailabilityChange);
     };
-  }, [autoSync, config?.syncEnabled, signedIn, syncInterval, syncNow]);
+  }, [autoSync, config?.sheetId, config?.syncEnabled, signedIn, nextPollAt, syncNow]);
 
   // Keep lastSyncAt on the persisted config for the settings UI.
   useEffect(() => {
@@ -902,6 +927,12 @@ export function useGoogleSheetsSync({
 
   const setConfig = useCallback(
     (partial: Partial<GoogleSheetsConfig>) => {
+      if (partial.sheetId && partial.sheetId !== configRef.current?.sheetId) {
+        lastSyncedRef.current.clear();
+        lastSyncAtRef.current = 0;
+        setSyncState({ status: 'disconnected', pendingWrites: 0 });
+        setError(null);
+      }
       setConfigState((prev) =>
         prev
           ? { ...prev, ...partial }

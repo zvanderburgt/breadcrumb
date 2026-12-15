@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
+import * as Accordion from '@radix-ui/react-accordion'
+import { SlidersHorizontal, Scan, Database, Wrench, CaretRight } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -9,7 +11,6 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { GoogleSheetsSettings } from '@/components/GoogleSheetsSettings'
 import { BackupRestore } from '@/components/BackupRestore'
 import { GearSix, Download, Trash, ArrowClockwise, Heart, GraduationCap, ChartBar, Lightbulb, Link, CaretDown, CaretUp, Mailbox, Copy, WarningCircle, CheckCircle, SpinnerBall, Question, CloudArrowUp } from '@phosphor-icons/react'
 import { toast } from 'sonner'
@@ -59,30 +60,7 @@ interface DiagnosticsPanelProps {
   onOpenBrandTraining: () => void
   onOpenStats: () => void
   onOpenLearningTip: () => void
-  sheetId: string
-  setSheetId: (id: string) => void
-  syncState: import('@/lib/types').SyncState
-  onConnect: () => void
-  onReconnect: () => Promise<boolean>
-  onDisconnect: () => void
-  onSyncNow: () => void
-  userEmail: string | null
-  lastSyncTime: number | null
-  needsReconnect?: boolean
-  sessionActive?: boolean
-  relayActive?: boolean
-  relayNeedsAuth?: boolean
-  onRelayLogin?: (password: string) => Promise<{ ok: boolean; error?: string }>
-  // Device pairing — sign in on a phone, type the code on a device that cannot
-  // run Google's consent screen.
-  isPaired?: boolean
-  pairingCode?: string | null
-  pairingExpiresAt?: number | null
-  pairingError?: string | null
-  onStartPairing?: () => void
-  onSubmitPairingCode?: (code: string) => Promise<{ ok: boolean; error?: string }>
-  onDismissPairingCode?: () => void
-  onUnpair?: () => void
+  onOpenSync: () => void
 }
 
 function formatBytes(bytes: number): string {
@@ -106,7 +84,34 @@ function formatTime(ms: number): string {
   return date.toLocaleDateString()
 }
 
-export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSuggestions, showConfidenceIndicators, onToggleConfidenceIndicators, hasLearningData, onClearLearningData, favoriteCount, onOpenFavorites, learnedBrandCount, onOpenBrandTraining, onOpenStats, onOpenLearningTip, sheetId, setSheetId, syncState, onConnect, onReconnect, onDisconnect, onSyncNow, userEmail, lastSyncTime, needsReconnect, sessionActive, relayActive, relayNeedsAuth, onRelayLogin, isPaired, pairingCode, pairingExpiresAt, pairingError, onStartPairing, onSubmitPairingCode, onDismissPairingCode, onUnpair }: DiagnosticsPanelProps) {
+function SettingsGroup({ value, title, detail, icon, children }: {
+  value: string
+  title: string
+  detail: string
+  icon: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <Accordion.Item value={value} className="border-b last:border-0">
+      <Accordion.Header>
+        <Accordion.Trigger className="group flex w-full items-center gap-3 rounded-md py-3 text-left hover:bg-muted/50 focus-visible:outline-ring">
+          <span className="text-primary" aria-hidden="true">{icon}</span>
+          <span className="flex-1">
+            <span className="block text-sm font-semibold">{title}</span>
+            <span className="block text-xs text-muted-foreground">{detail}</span>
+          </span>
+          <CaretDown aria-hidden="true" className="size-4 text-muted-foreground group-data-[state=open]:rotate-180" />
+        </Accordion.Trigger>
+      </Accordion.Header>
+      <Accordion.Content className="space-y-4 pb-5 pt-2">{children}</Accordion.Content>
+    </Accordion.Item>
+  )
+}
+
+export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSuggestions, showConfidenceIndicators, onToggleConfidenceIndicators, hasLearningData, onClearLearningData, favoriteCount, onOpenFavorites, learnedBrandCount, onOpenBrandTraining, onOpenStats, onOpenLearningTip, onOpenSync }: DiagnosticsPanelProps) {
+  const [group, setGroup] = useState('')
+  const scanningOpen = open && group === 'scanning'
+  const advancedOpen = open && group === 'advanced'
   const [swStatus, setSWStatus] = useState<SWStatus>({
     isRegistered: false,
     isActive: false,
@@ -150,7 +155,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
     const key = getOpenRouterApiKey()
     const model = selectedModel.trim()
 
-    if (!key || !model) {
+    if (!scanningOpen || ocrProvider !== 'openrouter' || !key || !model) {
       setModelCheck(null)
       return
     }
@@ -166,12 +171,12 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
       window.clearTimeout(timer)
       setIsCheckingModel(false)
     }
-  }, [selectedModel, openRouterKey, keySavedTick])
+  }, [scanningOpen, ocrProvider, selectedModel, openRouterKey, keySavedTick])
 
   // Populate the optional free-model dropdown once a key is present and the sheet is open.
   useEffect(() => {
     const key = getOpenRouterApiKey()
-    if (!open || !key) {
+    if (!scanningOpen || ocrProvider !== 'openrouter' || !key) {
       setFreeModels([])
       setIsLoadingModels(false)
       return
@@ -180,12 +185,12 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
     getAvailableOpenRouterModels(key)
       .then(setFreeModels)
       .finally(() => setIsLoadingModels(false))
-  }, [open, openRouterKey, keySavedTick])
+  }, [scanningOpen, ocrProvider, openRouterKey, keySavedTick])
 
   // OpenCode's model catalog is CORS-open and needs no key, so it can be loaded
   // whenever the provider is selected and the settings sheet is open.
   useEffect(() => {
-    if (!open || ocrProvider !== 'opencode') {
+    if (!scanningOpen || ocrProvider !== 'opencode') {
       setIsLoadingOpenCodeModels(false)
       return
     }
@@ -207,12 +212,12 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
     return () => {
       cancelled = true
     }
-  }, [open, ocrProvider, openCodeEndpoint, keySavedTick])
+  }, [scanningOpen, ocrProvider, openCodeEndpoint, keySavedTick])
 
   // Debounced validation of the OpenCode model id against the live catalog.
   useEffect(() => {
     const model = openCodeModel.trim()
-    if (ocrProvider !== 'opencode' || !model) {
+    if (!scanningOpen || ocrProvider !== 'opencode' || !model) {
       setOpenCodeCheck(null)
       return
     }
@@ -228,7 +233,19 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
       window.clearTimeout(timer)
       setIsCheckingOpenCodeModel(false)
     }
-  }, [openCodeModel, openCodeEndpoint, ocrProvider, keySavedTick, validationTick])
+  }, [scanningOpen, openCodeModel, openCodeEndpoint, ocrProvider, keySavedTick, validationTick])
+
+  useEffect(() => {
+    if (!open) {
+      setGroup('')
+      return
+    }
+    setOpenRouterKey(getOpenRouterApiKey() || '')
+    setOpenCodeKey(getOpenCodeApiKey() || '')
+    setOpenCodeEndpointState(getOpenCodeEndpoint())
+    setOpenCodeModel(getSelectedOpenCodeModel())
+    setOcrProviderState(getOcrProvider())
+  }, [open])
 
   useEffect(() => {
     const loadStatus = async () => {
@@ -242,55 +259,40 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
         })
       }
 
-      setOpenRouterKey(getOpenRouterApiKey() || '')
-      setOpenCodeKey(getOpenCodeApiKey() || '')
-      setOpenCodeEndpointState(getOpenCodeEndpoint())
-      setOpenCodeModel(getSelectedOpenCodeModel())
-      setOcrProviderState(getOcrProvider())
-
-      // Defer expensive cache scanning until after animation
-      setIsLoadingDiagnostics(true)
-      requestAnimationFrame(() => {
-        setTimeout(async () => {
-          if ('caches' in window) {
-            const cacheNames = await window.caches.keys()
-            const cacheList: CacheInfo[] = []
-
-            for (const name of cacheNames) {
-              const cache = await window.caches.open(name)
-              const requests = await cache.keys()
-              let size = 0
-
-              for (const req of requests) {
-                const resp = await cache.match(req)
-                if (resp) {
-                  const blob = await resp.blob()
-                  size += blob.size
-                }
-              }
-
-              cacheList.push({ name, size })
+      // Only inspect cache contents when the diagnostics group is expanded.
+      if ('caches' in window) {
+        const cacheNames = await window.caches.keys()
+        const cacheList: CacheInfo[] = []
+        for (const name of cacheNames) {
+          const cache = await window.caches.open(name)
+          const requests = await cache.keys()
+          let size = 0
+          for (const req of requests) {
+            const resp = await cache.match(req)
+            if (resp) {
+              const blob = await resp.blob()
+              size += blob.size
             }
-
-            setCaches(cacheList)
           }
-
-          if ('storage' in navigator && 'estimate' in navigator.storage) {
-            const estimate = await navigator.storage.estimate()
-            setStorageQuota({
-              usage: estimate.usage ?? 0,
-              quota: estimate.quota ?? 0,
-            })
-          }
-          setIsLoadingDiagnostics(false)
-        }, 600) // After 500ms sheet animation + buffer
-      })
+          cacheList.push({ name, size })
+        }
+        setCaches(cacheList)
+      }
+      if ('storage' in navigator && 'estimate' in navigator.storage) {
+        const estimate = await navigator.storage.estimate()
+        setStorageQuota({
+          usage: estimate.usage ?? 0,
+          quota: estimate.quota ?? 0,
+        })
+      }
     }
 
-    if (open) {
-      loadStatus()
-    }
-  }, [open])
+    if (!advancedOpen) return
+    setIsLoadingDiagnostics(true)
+    void loadStatus()
+      .catch(() => toast.error('Could not load device diagnostics'))
+      .finally(() => setIsLoadingDiagnostics(false))
+  }, [advancedOpen])
 
   const handleClearCaches = async () => {
     setIsClearing(true)
@@ -350,15 +352,27 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
     <>
       <Sheet open={open} onOpenChange={onClose}>
         <SheetContent side="right" className={`w-full sm:w-96 overflow-y-auto p-6 sm:p-8 ${SHEET_CLOSE_TOUCH}`}>
-          <SheetHeader className="p-0 mb-6 sm:mb-8 pointer-coarse:pr-10">
+          <SheetHeader className="p-0 mb-1 pointer-coarse:pr-10">
             <SheetTitle className="flex items-center gap-2 text-lg sm:text-xl">
               <GearSix size={20} className="shrink-0" />
               <span className="truncate">Settings</span>
             </SheetTitle>
-            <SheetDescription className="text-xs sm:text-sm">Preferences, PWA health, and diagnostics</SheetDescription>
+            <SheetDescription className="text-xs sm:text-sm">Manage your list, sharing, and device preferences.</SheetDescription>
           </SheetHeader>
 
           <div className="space-y-4 sm:space-y-6">
+            <Button
+              variant="outline"
+              className="w-full min-h-11 justify-start gap-2"
+              onClick={() => {
+                onClose()
+                onOpenSync()
+              }}
+            >
+              <Link size={18} className="text-primary" />
+              <span className="flex-1 text-left">Google Sheets Sync</span>
+              <CaretRight aria-hidden="true" />
+            </Button>
             <div className="space-y-2 sm:space-y-3">
               <h3 className="text-xs sm:text-sm font-semibold">Quick Actions</h3>
               <div className="grid grid-cols-2 gap-2">
@@ -425,633 +439,598 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
               </div>
             </div>
 
-            <Separator />
-
-            <div className="space-y-3 sm:space-y-4">
-              <h3 className="text-xs sm:text-sm font-semibold">Preferences</h3>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="show-suggestions" className="text-xs sm:text-sm font-normal cursor-pointer">
-                    <span className="block">Smart Suggestions</span>
-                    <span className="block text-muted-foreground text-xs">Show item suggestions as you shop</span>
-                  </Label>
-                  <Switch
-                    id="show-suggestions"
-                    checked={showSuggestions}
-                    onCheckedChange={onToggleSuggestions}
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <Label htmlFor="show-confidence" className="text-xs sm:text-sm font-normal cursor-pointer">
-                    <span className="block">Confidence Indicators</span>
-                    <span className="block text-muted-foreground text-xs">Show category prediction confidence</span>
-                  </Label>
-                  <Switch
-                    id="show-confidence"
-                    checked={showConfidenceIndicators}
-                    onCheckedChange={onToggleConfidenceIndicators}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">OCR Settings</h3>
-
-              <div className="grid grid-cols-2 gap-2">
-                {OCR_PROVIDERS.map((provider) => (
-                  <Button
-                    key={provider.id}
-                    size="sm"
-                    variant={ocrProvider === provider.id ? 'default' : 'outline'}
-                    className={`text-xs ${TOUCH_TARGET}`}
-                    onClick={() => {
-                      setOcrProviderState(provider.id)
-                      setOcrProvider(provider.id)
-                    }}
-                  >
-                    {provider.label}
-                  </Button>
-                ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {OCR_PROVIDERS.find((provider) => provider.id === ocrProvider)?.description}
-              </p>
-              
-              <div className="p-4 rounded-lg border-2 border-blue-500 bg-blue-50 dark:bg-blue-950/30">
-                <div className="flex items-start gap-3">
-                  <CloudArrowUp size={24} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" weight="duotone" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <Badge className="bg-blue-600 text-white text-xs">
-                        <CheckCircle size={12} className="mr-1" weight="fill" />
-                        Cloud OCR
-                      </Badge>
-                      {isCloudMode && isCheckingActiveModel && (
-                        <Badge variant="outline" className="text-xs">
-                          <SpinnerBall size={12} className="mr-1 animate-spin" />
-                          Checking model…
-                        </Badge>
-                      )}
-                      {isCloudMode && !isCheckingActiveModel && activeModelCheck?.valid && (
-                        <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle size={12} className="mr-1" />
-                          Model verified
-                        </Badge>
-                      )}
-                      {isCloudMode && !isCheckingActiveModel && activeModelCheck && !activeModelCheck.valid && (
-                        <Badge variant="outline" className="text-xs border-destructive text-destructive">
-                          <WarningCircle size={12} className="mr-1" />
-                          Invalid model
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-sm font-semibold mb-1">
-                      {isCloudMode
-                        ? (activeModelCheck?.valid ? (activeModelCheck.name || activeModel) : activeModel || 'No model set')
-                        : 'Add an API key in Settings to enable OCR'}
-                    </div>
-                    <div className="text-xs text-muted-foreground mb-2">
-                      {isCloudMode
-                        ? (activeModelCheck && !activeModelCheck.valid ? activeModelCheck.reason : `Cloud OCR is active via ${activeProviderLabel}`)
-                        : 'Add an API key below to enable OCR'}
-                    </div>
-                    <div className="flex flex-wrap gap-1 text-xs">
-                      <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ Best accuracy</Badge>
-                      <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ No download</Badge>
-                      <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✗ Needs internet</Badge>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            {ocrProvider === 'openrouter' && (
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">OpenRouter API Key</h3>
-              <div className="space-y-3">
-                <div className="space-y-2">
-                  <div className="relative">
-                    <input
-                      id="openrouter-key"
-                      type={showOpenRouterKey ? 'text' : 'password'}
-                      value={openRouterKey}
-                      onChange={(e) => setOpenRouterKey(e.target.value)}
-                      placeholder="sk-or-v1-..."
-                      className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pr-16 pointer-coarse:min-h-11"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowOpenRouterKey(!showOpenRouterKey)}
-                      className={SECRET_TOGGLE_CLASS}
-                    >
-                      {showOpenRouterKey ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex gap-2 flex-wrap">
-                  <Button
-                    onClick={async () => {
-                      if (!openRouterKey.trim()) {
-                        toast.error('Please enter an API key');
-                        return;
-                      }
-                      setIsSavingKey(true);
-                      try {
-                        setOpenRouterApiKey(openRouterKey.trim());
-                        setKeySavedTick((t) => t + 1);
-                        toast.success(isCloudMode ? 'API key updated' : 'Cloud OCR enabled!');
-                      } catch (e) {
-                        toast.error('Failed to save API key');
-                      } finally {
-                        setIsSavingKey(false);
-                      }
-                    }}
-                    disabled={isSavingKey || !openRouterKey.trim()}
-                    size="sm"
-                    className={`text-xs ${TOUCH_TARGET}`}
-                  >
-                    {isSavingKey ? 'Saving...' : isCloudMode ? 'Update Key' : 'Enable Cloud OCR'}
-                  </Button>
-                  {isCloudMode && (
-                    <Button
-                      onClick={() => {
-                        clearOpenRouterApiKey();
-                        setOpenRouterKey('');
-                        setModelCheck(null);
-                        setKeySavedTick((t) => t + 1);
-                        toast.success('API key cleared');
-                      }}
-                      size="sm"
-                      variant="outline"
-                      className={`text-xs ${TOUCH_TARGET}`}
-                    >
-                      <Trash size={12} className="mr-1" />
-                      Clear
-                    </Button>
-                  )}
-                  <Button
-                    onClick={() => setShowOpenRouterInstructions(true)}
-                    size="sm"
-                    variant="outline"
-                    className={`text-xs ${TOUCH_TARGET}`}
-                  >
-                    <Question size={12} className="mr-1" />
-                    How to Get Key
-                  </Button>
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label htmlFor="openrouter-model" className="text-xs font-semibold">
-                      Cloud Model
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <Label htmlFor="auto-select-model" className="text-xs font-normal text-muted-foreground cursor-pointer">
-                        Auto-select
+            <Accordion.Root type="single" collapsible value={group} onValueChange={setGroup}>
+              <SettingsGroup value="shopping" title="Shopping preferences" detail="Suggestions and category confidence" icon={<SlidersHorizontal size={20} />}>
+                <div className="space-y-3 sm:space-y-4">
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="show-suggestions" className="text-xs sm:text-sm font-normal cursor-pointer">
+                        <span className="block">Smart Suggestions</span>
+                        <span className="block text-muted-foreground text-xs">Show item suggestions as you shop</span>
                       </Label>
                       <Switch
-                        id="auto-select-model"
-                        checked={autoSelectModel}
-                        onCheckedChange={(checked) => {
-                          setAutoSelectModelState(checked)
-                          setAutoSelectModel(checked)
+                        id="show-suggestions"
+                        checked={showSuggestions}
+                        onCheckedChange={onToggleSuggestions}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <Label htmlFor="show-confidence" className="text-xs sm:text-sm font-normal cursor-pointer">
+                        <span className="block">Confidence Indicators</span>
+                        <span className="block text-muted-foreground text-xs">Show category prediction confidence</span>
+                      </Label>
+                      <Switch
+                        id="show-confidence"
+                        checked={showConfidenceIndicators}
+                        onCheckedChange={onToggleConfidenceIndicators}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </SettingsGroup>
+              <SettingsGroup value="scanning" title="Scanning" detail="Text recognition, models and API keys" icon={<Scan size={20} />}>
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">Text recognition provider</h3>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {OCR_PROVIDERS.map((provider) => (
+                      <Button
+                        key={provider.id}
+                        size="sm"
+                        variant={ocrProvider === provider.id ? 'default' : 'outline'}
+                        className={`text-xs ${TOUCH_TARGET}`}
+                        onClick={() => {
+                          setOcrProviderState(provider.id)
+                          setOcrProvider(provider.id)
                         }}
-                      />
+                      >
+                        {provider.label}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {OCR_PROVIDERS.find((provider) => provider.id === ocrProvider)?.description}
+                  </p>
+
+                  <div className="p-4 rounded-lg border-2 border-blue-500 bg-blue-50 dark:bg-blue-950/30">
+                    <div className="flex items-start gap-3">
+                      <CloudArrowUp size={24} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" weight="duotone" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <Badge className="bg-blue-600 text-white text-xs">
+                            <CheckCircle size={12} className="mr-1" weight="fill" />
+                            Cloud OCR
+                          </Badge>
+                          {isCloudMode && isCheckingActiveModel && (
+                            <Badge variant="outline" className="text-xs">
+                              <SpinnerBall size={12} className="mr-1 animate-spin" />
+                              Checking model…
+                            </Badge>
+                          )}
+                          {isCloudMode && !isCheckingActiveModel && activeModelCheck?.valid && (
+                            <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle size={12} className="mr-1" />
+                              Model verified
+                            </Badge>
+                          )}
+                          {isCloudMode && !isCheckingActiveModel && activeModelCheck && !activeModelCheck.valid && (
+                            <Badge variant="outline" className="text-xs border-destructive text-destructive">
+                              <WarningCircle size={12} className="mr-1" />
+                              Invalid model
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-sm font-semibold mb-1">
+                          {isCloudMode
+                            ? (activeModelCheck?.valid ? (activeModelCheck.name || activeModel) : activeModel || 'No model set')
+                            : 'Add an API key in Settings to enable OCR'}
+                        </div>
+                        <div className="text-xs text-muted-foreground mb-2">
+                          {isCloudMode
+                            ? (activeModelCheck && !activeModelCheck.valid ? activeModelCheck.reason : `Cloud OCR is active via ${activeProviderLabel}`)
+                            : 'Add an API key below to enable OCR'}
+                        </div>
+                        <div className="flex flex-wrap gap-1 text-xs">
+                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ Best accuracy</Badge>
+                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ No download</Badge>
+                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✗ Needs internet</Badge>
+                        </div>
+                      </div>
                     </div>
                   </div>
-                  {autoSelectModel && (
-                    <p className="text-xs text-muted-foreground">
-                      Auto-select is on: each scan tries free models from the top of the list until one works, then remembers it. If all fail, the list is refreshed and retried once.
-                    </p>
-                  )}
-                  {isCloudMode && (
-                    <Select
-                      value=""
-                      disabled={autoSelectModel || isLoadingModels || freeModels.length === 0}
-                      onValueChange={(modelId) => {
-                        setSelectedModel(modelId)
-                        setSelectedOpenRouterModel(modelId)
-                      }}
-                    >
-                      <SelectTrigger className="h-9 text-xs w-full pointer-coarse:min-h-11">
-                        <SelectValue
-                          placeholder={
-                            isLoadingModels
-                              ? 'Loading free models…'
-                              : freeModels.length === 0
-                                ? 'No free vision models found'
-                                : 'Pick a free model (optional)'
-                          }
+                </div>
+
+                <Separator />
+
+                {ocrProvider === 'openrouter' && (
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">OpenRouter API Key</h3>
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <input
+                          id="openrouter-key"
+                          type={showOpenRouterKey ? 'text' : 'password'}
+                          value={openRouterKey}
+                          onChange={(e) => setOpenRouterKey(e.target.value)}
+                          placeholder="sk-or-v1-..."
+                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pr-16 pointer-coarse:min-h-11"
                         />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {freeModels.map((m) => (
-                          <SelectItem key={m.id} value={m.id} className="text-xs">
-                            {m.id}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                  <input
-                    id="openrouter-model"
-                    type="text"
-                    value={selectedModel}
-                    disabled={autoSelectModel}
-                    onChange={(e) => {
-                      const modelId = e.target.value;
-                      setSelectedModel(modelId);
-                      setSelectedOpenRouterModel(modelId);
-                    }}
-                    placeholder="minimax/minimax-m3:free"
-                    className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 ${
-                      modelCheck && !isCheckingModel
-                        ? modelCheck.valid
-                          ? 'border-emerald-500'
-                          : 'border-destructive'
-                        : 'border-input'
-                    }`}
-                  />
-                  {isCloudMode && (
-                    <p className="text-xs">
-                      {isCheckingModel ? (
-                        <span className="text-muted-foreground flex items-center gap-1">
-                          <SpinnerBall size={12} className="animate-spin" /> Checking against OpenRouter…
-                        </span>
-                      ) : modelCheck?.valid ? (
-                        <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                          <CheckCircle size={12} /> {modelCheck.reason ?? 'Valid vision model'}
-                        </span>
-                      ) : modelCheck ? (
-                        <span className="text-destructive flex items-center gap-1">
-                          <WarningCircle size={12} /> {modelCheck.reason}
-                        </span>
-                      ) : null}
-                    </p>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Enter the model ID from OpenRouter. Example: <code className="bg-muted px-1 rounded text-xs wrap-anywhere">minimax/minimax-m3:free</code>
-                  </p>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Get a free key at{' '}
-                  <a
-                    href="https://openrouter.ai/keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground font-semibold"
-                  >
-                    openrouter.ai/keys
-                  </a>
-                </p>
-              </div>
-            </div>
-            )}
-
-            {ocrProvider === 'opencode' && (
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">OpenCode</h3>
-              <div className="space-y-3">
-                <div className="space-y-2">
-                  <Label htmlFor="opencode-endpoint" className="text-xs font-semibold">
-                    Endpoint
-                  </Label>
-                  <input
-                    id="opencode-endpoint"
-                    type="text"
-                    value={openCodeEndpoint}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      setOpenCodeEndpointState(value)
-                      setOpenCodeEndpoint(value)
-                    }}
-                    placeholder={DEFAULT_OPENCODE_ENDPOINT}
-                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Defaults to the bundled relay at <code className="bg-muted px-1 rounded text-xs wrap-anywhere">{DEFAULT_OPENCODE_ENDPOINT}</code>.
-                    Browsers can&apos;t call opencode.ai's chat endpoint directly (no CORS headers), so a relay is required — see SETUP.md.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="opencode-key" className="text-xs font-semibold">
-                    API Key <span className="font-normal text-muted-foreground">(optional)</span>
-                  </Label>
-                  <div className="relative">
-                    <input
-                      id="opencode-key"
-                      type={showOpenCodeKey ? 'text' : 'password'}
-                      value={openCodeKey}
-                      onChange={(e) => setOpenCodeKey(e.target.value)}
-                      placeholder="Relay holds the key"
-                      className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pr-16 pointer-coarse:min-h-11"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowOpenCodeKey(!showOpenCodeKey)}
-                      className={SECRET_TOGGLE_CLASS}
-                    >
-                      {showOpenCodeKey ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex gap-2 flex-wrap">
-                  <Button
-                    onClick={() => {
-                      if (!openCodeKey.trim()) {
-                        toast.error('Please enter an API key')
-                        return
-                      }
-                      setOpenCodeApiKey(openCodeKey.trim())
-                      setKeySavedTick((t) => t + 1)
-                      toast.success('OpenCode API key saved')
-                    }}
-                    disabled={!openCodeKey.trim()}
-                    size="sm"
-                    className={`text-xs ${TOUCH_TARGET}`}
-                  >
-                    Save Key
-                  </Button>
-                  {getOpenCodeApiKey() && (
-                    <Button
-                      onClick={() => {
-                        clearOpenCodeApiKey()
-                        setOpenCodeKey('')
-                        setKeySavedTick((t) => t + 1)
-                        toast.success('OpenCode API key cleared')
-                      }}
-                      size="sm"
-                      variant="outline"
-                      className={`text-xs ${TOUCH_TARGET}`}
-                    >
-                      <Trash size={12} className="mr-1" />
-                      Clear
-                    </Button>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="opencode-model" className="text-xs font-semibold">
-                    Model
-                  </Label>
-                  <Select
-                    value=""
-                    disabled={isLoadingOpenCodeModels || openCodeModels.length === 0}
-                    onValueChange={(modelId) => {
-                      setOpenCodeModel(modelId)
-                      setSelectedOpenCodeModel(modelId)
-                    }}
-                  >
-                    <SelectTrigger className="h-9 text-xs w-full pointer-coarse:min-h-11">
-                      <SelectValue
-                        placeholder={
-                          isLoadingOpenCodeModels
-                            ? 'Loading vision models…'
-                            : openCodeCatalogError
-                              ? 'Could not load model list'
-                              : openCodeModels.length === 0
-                                ? 'No image-capable models'
-                              : 'Switch model…'
-                        }
-                      />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {openCodeModels.map((m) => (
-                        <SelectItem key={m.id} value={m.id} className="text-xs">
-                          {m.name} ({m.id})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <input
-                    id="opencode-model"
-                    type="text"
-                    value={openCodeModel}
-                    onChange={(e) => {
-                      setOpenCodeModel(e.target.value)
-                      setSelectedOpenCodeModel(e.target.value)
-                    }}
-                    placeholder="glm-5.3-flash"
-                    className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11 ${
-                      openCodeCheck && !isCheckingOpenCodeModel
-                        ? openCodeCheck.valid
-                          ? 'border-emerald-500'
-                          : 'border-destructive'
-                        : 'border-input'
-                    }`}
-                  />
-                  <p className="text-xs">
-                    {isCheckingOpenCodeModel ? (
-                      <span className="text-muted-foreground flex items-center gap-1">
-                        <SpinnerBall size={12} className="animate-spin" /> Checking against OpenCode…
-                      </span>
-                    ) : openCodeCheck?.valid ? (
-                      <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                        <CheckCircle size={12} /> {openCodeCheck.reason ?? 'Valid vision model'}
-                      </span>
-                    ) : openCodeCheck ? (
-                      <span className="text-destructive flex items-center gap-1">
-                        <WarningCircle size={12} /> {openCodeCheck.reason}
-                        {openCodeCheck.overrideAllowed && (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto px-1 text-xs underline pointer-coarse:min-h-11"
-                            onClick={() => {
-                              allowOpenCodeModel(openCodeModel)
-                              setValidationTick((n) => n + 1)
-                            }}
-                          >
-                            Use anyway
-                          </Button>
-                        )}
-                      </span>
-                    ) : null}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    Only models that accept image input are listed. The key needs an OpenCode Go (or Zen) plan.
-                  </p>
-                  {openCodeCatalogError && (
-                    <p className="text-xs text-destructive">{openCodeCatalogError}</p>
-                  )}
-                </div>
-              </div>
-            </div>
-            )}
-
-            <Separator />
-
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">Data Management</h3>
-              <p className="text-xs text-muted-foreground">
-                The app learns your shopping habits over time. You can reset this learning data without clearing your list.
-              </p>
-              <Button
-                onClick={() => setShowClearLearningConfirm(true)}
-                disabled={!hasLearningData}
-                className="w-full text-xs sm:text-sm pointer-coarse:min-h-11"
-                variant="outline"
-                size="sm"
-              >
-                <Trash size={14} className="mr-2 shrink-0" />
-                <span className="truncate">Clear Learning Data</span>
-              </Button>
-            </div>
-
-            <Separator />
-
-            <BackupRestore />
-
-            <Separator />
-
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">Service Worker</h3>
-              <div className="space-y-2 text-xs sm:text-sm">
-                <div className="flex justify-between items-center gap-2">
-                  <span className="text-muted-foreground truncate">Registered</span>
-                  <Badge variant={swStatus.isRegistered ? 'default' : 'secondary'} className="shrink-0">
-                    {swStatus.isRegistered ? 'Yes' : 'No'}
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center gap-2">
-                  <span className="text-muted-foreground truncate">Active</span>
-                  <Badge variant={swStatus.isActive ? 'default' : 'secondary'} className="shrink-0">
-                    {swStatus.isActive ? 'Yes' : 'No'}
-                  </Badge>
-                </div>
-                <div className="flex justify-between items-center gap-2">
-                  <span className="text-muted-foreground truncate">Controlling</span>
-                  <Badge variant={swStatus.hasController ? 'default' : 'secondary'} className="shrink-0">
-                    {swStatus.hasController ? 'Yes' : 'No'}
-                  </Badge>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">Storage Quota</h3>
-              <div className="space-y-2">
-                <div className="flex justify-between text-xs sm:text-sm gap-2">
-                  <span className="text-muted-foreground truncate">Used</span>
-                  <span className="font-mono shrink-0">{formatBytes(storageQuota.usage)}</span>
-                </div>
-                <Progress value={storagePercent} className="h-1.5 sm:h-2" />
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{Math.round(storagePercent)}%</span>
-                  <span className="text-right">{formatBytes(storageQuota.quota)}</span>
-                </div>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold">Cache Storage</h3>
-              {isLoadingDiagnostics ? (
-                <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-2">
-                  <SpinnerBall size={12} className="animate-spin" />
-                  Loading…
-                </p>
-              ) : caches.length === 0 ? (
-                <p className="text-xs sm:text-sm text-muted-foreground">No caches found</p>
-              ) : (
-                <div className="space-y-2 max-h-40 overflow-y-auto">
-                  {caches.map((cache) => (
-                    <div key={cache.name} className="flex justify-between items-center text-xs sm:text-sm p-2 bg-muted rounded gap-2">
-                      <span className="font-mono text-xs truncate flex-1 min-w-0">{cache.name}</span>
-                      <span className="text-muted-foreground shrink-0">{formatBytes(cache.size)}</span>
+                        <button
+                          type="button"
+                          onClick={() => setShowOpenRouterKey(!showOpenRouterKey)}
+                          className={SECRET_TOGGLE_CLASS}
+                        >
+                          {showOpenRouterKey ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
                     </div>
-                  ))}
-                  <div className="flex justify-between text-xs sm:text-sm font-semibold p-2 border-t mt-2 gap-2">
-                    <span>Total</span>
-                    <span className="shrink-0">{formatBytes(totalCacheSize)}</span>
+                    <div className="flex gap-2 flex-wrap">
+                      <Button
+                        onClick={async () => {
+                          if (!openRouterKey.trim()) {
+                            toast.error('Please enter an API key');
+                            return;
+                          }
+                          setIsSavingKey(true);
+                          try {
+                            setOpenRouterApiKey(openRouterKey.trim());
+                            setKeySavedTick((t) => t + 1);
+                            toast.success(isCloudMode ? 'API key updated' : 'Cloud OCR enabled!');
+                          } catch (e) {
+                            toast.error('Failed to save API key');
+                          } finally {
+                            setIsSavingKey(false);
+                          }
+                        }}
+                        disabled={isSavingKey || !openRouterKey.trim()}
+                        size="sm"
+                        className={`text-xs ${TOUCH_TARGET}`}
+                      >
+                        {isSavingKey ? 'Saving...' : isCloudMode ? 'Update Key' : 'Enable Cloud OCR'}
+                      </Button>
+                      {isCloudMode && (
+                        <Button
+                          onClick={() => {
+                            clearOpenRouterApiKey();
+                            setOpenRouterKey('');
+                            setModelCheck(null);
+                            setKeySavedTick((t) => t + 1);
+                            toast.success('API key cleared');
+                          }}
+                          size="sm"
+                          variant="outline"
+                          className={`text-xs ${TOUCH_TARGET}`}
+                        >
+                          <Trash size={12} className="mr-1" />
+                          Clear
+                        </Button>
+                      )}
+                      <Button
+                        onClick={() => setShowOpenRouterInstructions(true)}
+                        size="sm"
+                        variant="outline"
+                        className={`text-xs ${TOUCH_TARGET}`}
+                      >
+                        <Question size={12} className="mr-1" />
+                        How to Get Key
+                      </Button>
+                    </div>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <Label htmlFor="openrouter-model" className="text-xs font-semibold">
+                          Cloud Model
+                        </Label>
+                        <div className="flex items-center gap-2">
+                          <Label htmlFor="auto-select-model" className="text-xs font-normal text-muted-foreground cursor-pointer">
+                            Auto-select
+                          </Label>
+                          <Switch
+                            id="auto-select-model"
+                            checked={autoSelectModel}
+                            onCheckedChange={(checked) => {
+                              setAutoSelectModelState(checked)
+                              setAutoSelectModel(checked)
+                            }}
+                          />
+                        </div>
+                      </div>
+                      {autoSelectModel && (
+                        <p className="text-xs text-muted-foreground">
+                          Auto-select is on: each scan tries free models from the top of the list until one works, then remembers it. If all fail, the list is refreshed and retried once.
+                        </p>
+                      )}
+                      {isCloudMode && (
+                        <Select
+                          value=""
+                          disabled={autoSelectModel || isLoadingModels || freeModels.length === 0}
+                          onValueChange={(modelId) => {
+                            setSelectedModel(modelId)
+                            setSelectedOpenRouterModel(modelId)
+                          }}
+                        >
+                          <SelectTrigger className="h-9 text-xs w-full pointer-coarse:min-h-11">
+                            <SelectValue
+                              placeholder={
+                                isLoadingModels
+                                  ? 'Loading free models…'
+                                  : freeModels.length === 0
+                                    ? 'No free vision models found'
+                                    : 'Pick a free model (optional)'
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {freeModels.map((m) => (
+                              <SelectItem key={m.id} value={m.id} className="text-xs">
+                                {m.id}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                      <input
+                        id="openrouter-model"
+                        type="text"
+                        value={selectedModel}
+                        disabled={autoSelectModel}
+                        onChange={(e) => {
+                          const modelId = e.target.value;
+                          setSelectedModel(modelId);
+                          setSelectedOpenRouterModel(modelId);
+                        }}
+                        placeholder="minimax/minimax-m3:free"
+                        className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 ${
+                          modelCheck && !isCheckingModel
+                            ? modelCheck.valid
+                              ? 'border-emerald-500'
+                              : 'border-destructive'
+                            : 'border-input'
+                        }`}
+                      />
+                      {isCloudMode && (
+                        <p className="text-xs">
+                          {isCheckingModel ? (
+                            <span className="text-muted-foreground flex items-center gap-1">
+                              <SpinnerBall size={12} className="animate-spin" /> Checking against OpenRouter…
+                            </span>
+                          ) : modelCheck?.valid ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                              <CheckCircle size={12} /> {modelCheck.reason ?? 'Valid vision model'}
+                            </span>
+                          ) : modelCheck ? (
+                            <span className="text-destructive flex items-center gap-1">
+                              <WarningCircle size={12} /> {modelCheck.reason}
+                            </span>
+                          ) : null}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        Enter the model ID from OpenRouter. Example: <code className="bg-muted px-1 rounded text-xs wrap-anywhere">minimax/minimax-m3:free</code>
+                      </p>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Get a free key at{' '}
+                      <a
+                        href="https://openrouter.ai/keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline hover:text-foreground font-semibold"
+                      >
+                        openrouter.ai/keys
+                      </a>
+                    </p>
                   </div>
                 </div>
-              )}
-            </div>
+                )}
 
-            <Separator />
+                {ocrProvider === 'opencode' && (
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">OpenCode</h3>
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="opencode-endpoint" className="text-xs font-semibold">
+                        Endpoint
+                      </Label>
+                      <input
+                        id="opencode-endpoint"
+                        type="text"
+                        value={openCodeEndpoint}
+                        onChange={(e) => {
+                          const value = e.target.value
+                          setOpenCodeEndpointState(value)
+                          setOpenCodeEndpoint(value)
+                        }}
+                        placeholder={DEFAULT_OPENCODE_ENDPOINT}
+                        className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11"
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Defaults to the bundled relay at <code className="bg-muted px-1 rounded text-xs wrap-anywhere">{DEFAULT_OPENCODE_ENDPOINT}</code>.
+                        Browsers can&apos;t call opencode.ai's chat endpoint directly (no CORS headers), so a relay is required — see SETUP.md.
+                      </p>
+                    </div>
 
-            <div className="space-y-2 sm:space-y-3">
-              <h3 className="text-xs sm:text-sm font-semibold flex items-center gap-2">
-                <Link size={14} className="text-primary" />
-                Google Sheets Sync
-              </h3>
-              <GoogleSheetsSettings
-                sheetId={sheetId}
-                setSheetId={setSheetId}
-                syncState={syncState}
-                onConnect={onConnect}
-                onReconnect={onReconnect}
-                onDisconnect={onDisconnect}
-                onSyncNow={onSyncNow}
-                userEmail={userEmail}
-                lastSyncTime={lastSyncTime}
-                needsReconnect={needsReconnect}
-                sessionActive={sessionActive}
-                relayActive={relayActive}
-                relayNeedsAuth={relayNeedsAuth}
-                onRelayLogin={onRelayLogin}
-                isPaired={isPaired}
-                pairingCode={pairingCode}
-                pairingExpiresAt={pairingExpiresAt}
-                pairingError={pairingError}
-                onStartPairing={onStartPairing}
-                onSubmitPairingCode={onSubmitPairingCode}
-                onDismissPairingCode={onDismissPairingCode}
-                onUnpair={onUnpair}
-              />
-            </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="opencode-key" className="text-xs font-semibold">
+                        API Key <span className="font-normal text-muted-foreground">(optional)</span>
+                      </Label>
+                      <div className="relative">
+                        <input
+                          id="opencode-key"
+                          type={showOpenCodeKey ? 'text' : 'password'}
+                          value={openCodeKey}
+                          onChange={(e) => setOpenCodeKey(e.target.value)}
+                          placeholder="Relay holds the key"
+                          className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-xs sm:text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pr-16 pointer-coarse:min-h-11"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOpenCodeKey(!showOpenCodeKey)}
+                          className={SECRET_TOGGLE_CLASS}
+                        >
+                          {showOpenCodeKey ? 'Hide' : 'Show'}
+                        </button>
+                      </div>
+                    </div>
 
-            <Separator />
+                    <div className="flex gap-2 flex-wrap">
+                      <Button
+                        onClick={() => {
+                          if (!openCodeKey.trim()) {
+                            toast.error('Please enter an API key')
+                            return
+                          }
+                          setOpenCodeApiKey(openCodeKey.trim())
+                          setKeySavedTick((t) => t + 1)
+                          toast.success('OpenCode API key saved')
+                        }}
+                        disabled={!openCodeKey.trim()}
+                        size="sm"
+                        className={`text-xs ${TOUCH_TARGET}`}
+                      >
+                        Save Key
+                      </Button>
+                      {getOpenCodeApiKey() && (
+                        <Button
+                          onClick={() => {
+                            clearOpenCodeApiKey()
+                            setOpenCodeKey('')
+                            setKeySavedTick((t) => t + 1)
+                            toast.success('OpenCode API key cleared')
+                          }}
+                          size="sm"
+                          variant="outline"
+                          className={`text-xs ${TOUCH_TARGET}`}
+                        >
+                          <Trash size={12} className="mr-1" />
+                          Clear
+                        </Button>
+                      )}
+                    </div>
 
-            <div className="space-y-2 pb-4">
-              <Button onClick={handleExportDiagnostics} className="w-full text-xs sm:text-sm pointer-coarse:min-h-11" variant="outline" size="sm">
-                <Download size={14} className="mr-2 shrink-0" />
-                <span className="truncate">Export Diagnostics</span>
-              </Button>
-
-              <Button
-                onClick={() => setShowClearConfirm(true)}
-                disabled={isClearing || caches.length === 0}
-                className="w-full text-xs sm:text-sm pointer-coarse:min-h-11"
-                variant="destructive"
-                size="sm"
-              >
-                <Trash size={14} className="mr-2 shrink-0" />
-                <span className="truncate">{isClearing ? 'Clearing…' : 'Clear All Caches'}</span>
-              </Button>
-
-              <div className="pt-2 text-center text-xs text-muted-foreground">
-                <p className="mb-1">Your list stays on this device unless you turn on sync.</p>
-                <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
-                  <a
-                    href="/privacy"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground pointer-coarse:py-2"
-                  >
-                    Privacy Policy
-                  </a>
-                  <span aria-hidden="true">·</span>
-                  <a
-                    href="/terms"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline hover:text-foreground pointer-coarse:py-2"
-                  >
-                    Terms of Service
-                  </a>
+                    <div className="space-y-2">
+                      <Label htmlFor="opencode-model" className="text-xs font-semibold">
+                        Model
+                      </Label>
+                      <Select
+                        value=""
+                        disabled={isLoadingOpenCodeModels || openCodeModels.length === 0}
+                        onValueChange={(modelId) => {
+                          setOpenCodeModel(modelId)
+                          setSelectedOpenCodeModel(modelId)
+                        }}
+                      >
+                        <SelectTrigger className="h-9 text-xs w-full pointer-coarse:min-h-11">
+                          <SelectValue
+                            placeholder={
+                              isLoadingOpenCodeModels
+                                ? 'Loading vision models…'
+                                : openCodeCatalogError
+                                  ? 'Could not load model list'
+                                  : openCodeModels.length === 0
+                                    ? 'No image-capable models'
+                                  : 'Switch model…'
+                            }
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {openCodeModels.map((m) => (
+                            <SelectItem key={m.id} value={m.id} className="text-xs">
+                              {m.name} ({m.id})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <input
+                        id="opencode-model"
+                        type="text"
+                        value={openCodeModel}
+                        onChange={(e) => {
+                          setOpenCodeModel(e.target.value)
+                          setSelectedOpenCodeModel(e.target.value)
+                        }}
+                        placeholder="glm-5.3-flash"
+                        className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11 ${
+                          openCodeCheck && !isCheckingOpenCodeModel
+                            ? openCodeCheck.valid
+                              ? 'border-emerald-500'
+                              : 'border-destructive'
+                            : 'border-input'
+                        }`}
+                      />
+                      <p className="text-xs">
+                        {isCheckingOpenCodeModel ? (
+                          <span className="text-muted-foreground flex items-center gap-1">
+                            <SpinnerBall size={12} className="animate-spin" /> Checking against OpenCode…
+                          </span>
+                        ) : openCodeCheck?.valid ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                            <CheckCircle size={12} /> {openCodeCheck.reason ?? 'Valid vision model'}
+                          </span>
+                        ) : openCodeCheck ? (
+                          <span className="text-destructive flex items-center gap-1">
+                            <WarningCircle size={12} /> {openCodeCheck.reason}
+                            {openCodeCheck.overrideAllowed && (
+                              <Button
+                                type="button"
+                                variant="link"
+                                size="sm"
+                                className="h-auto px-1 text-xs underline pointer-coarse:min-h-11"
+                                onClick={() => {
+                                  allowOpenCodeModel(openCodeModel)
+                                  setValidationTick((n) => n + 1)
+                                }}
+                              >
+                                Use anyway
+                              </Button>
+                            )}
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Only models that accept image input are listed. The key needs an OpenCode Go (or Zen) plan.
+                      </p>
+                      {openCodeCatalogError && (
+                        <p className="text-xs text-destructive">{openCodeCatalogError}</p>
+                      )}
+                    </div>
+                  </div>
                 </div>
+                )}
+              </SettingsGroup>
+              <SettingsGroup value="data" title="Data management" detail="Backup, restore and learning history" icon={<Database size={20} />}>
+                <BackupRestore />
+
+                <Separator />
+
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">Learning history</h3>
+                  <p className="text-xs text-muted-foreground">
+                    The app learns your shopping habits over time. You can reset this learning data without clearing your list.
+                  </p>
+                  <Button
+                    onClick={() => setShowClearLearningConfirm(true)}
+                    disabled={!hasLearningData}
+                    className="w-full text-xs sm:text-sm pointer-coarse:min-h-11"
+                    variant="outline"
+                    size="sm"
+                  >
+                    <Trash size={14} className="mr-2 shrink-0" />
+                    <span className="truncate">Clear Learning Data</span>
+                  </Button>
+                </div>
+              </SettingsGroup>
+              <SettingsGroup value="advanced" title="Advanced" detail="Device diagnostics, storage and caches" icon={<Wrench size={20} />}>
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">Service Worker</h3>
+                  <div className="space-y-2 text-xs sm:text-sm">
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-muted-foreground truncate">Registered</span>
+                      <Badge variant={swStatus.isRegistered ? 'default' : 'secondary'} className="shrink-0">
+                        {swStatus.isRegistered ? 'Yes' : 'No'}
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-muted-foreground truncate">Active</span>
+                      <Badge variant={swStatus.isActive ? 'default' : 'secondary'} className="shrink-0">
+                        {swStatus.isActive ? 'Yes' : 'No'}
+                      </Badge>
+                    </div>
+                    <div className="flex justify-between items-center gap-2">
+                      <span className="text-muted-foreground truncate">Controlling</span>
+                      <Badge variant={swStatus.hasController ? 'default' : 'secondary'} className="shrink-0">
+                        {swStatus.hasController ? 'Yes' : 'No'}
+                      </Badge>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">Storage Quota</h3>
+                  <div className="space-y-2">
+                    <div className="flex justify-between text-xs sm:text-sm gap-2">
+                      <span className="text-muted-foreground truncate">Used</span>
+                      <span className="font-mono shrink-0">{formatBytes(storageQuota.usage)}</span>
+                    </div>
+                    <Progress value={storagePercent} className="h-1.5 sm:h-2" />
+                    <div className="flex justify-between text-xs text-muted-foreground">
+                      <span>{Math.round(storagePercent)}%</span>
+                      <span className="text-right">{formatBytes(storageQuota.quota)}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2 sm:space-y-3">
+                  <h3 className="text-xs sm:text-sm font-semibold">Cache Storage</h3>
+                  {isLoadingDiagnostics ? (
+                    <p className="text-xs sm:text-sm text-muted-foreground flex items-center gap-2">
+                      <SpinnerBall size={12} className="animate-spin" />
+                      Loading…
+                    </p>
+                  ) : caches.length === 0 ? (
+                    <p className="text-xs sm:text-sm text-muted-foreground">No caches found</p>
+                  ) : (
+                    <div className="space-y-2 max-h-40 overflow-y-auto">
+                      {caches.map((cache) => (
+                        <div key={cache.name} className="flex justify-between items-center text-xs sm:text-sm p-2 bg-muted rounded gap-2">
+                          <span className="font-mono text-xs truncate flex-1 min-w-0">{cache.name}</span>
+                          <span className="text-muted-foreground shrink-0">{formatBytes(cache.size)}</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-xs sm:text-sm font-semibold p-2 border-t mt-2 gap-2">
+                        <span>Total</span>
+                        <span className="shrink-0">{formatBytes(totalCacheSize)}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2 pb-4">
+                  <Button onClick={handleExportDiagnostics} className="w-full text-xs sm:text-sm pointer-coarse:min-h-11" variant="outline" size="sm">
+                    <Download size={14} className="mr-2 shrink-0" />
+                    <span className="truncate">Export Diagnostics</span>
+                  </Button>
+
+                  <Button
+                    onClick={() => setShowClearConfirm(true)}
+                    disabled={isClearing || caches.length === 0}
+                    className="w-full text-xs sm:text-sm pointer-coarse:min-h-11"
+                    variant="destructive"
+                    size="sm"
+                  >
+                    <Trash size={14} className="mr-2 shrink-0" />
+                    <span className="truncate">{isClearing ? 'Clearing…' : 'Clear All Caches'}</span>
+                  </Button>
+                </div>
+              </SettingsGroup>
+            </Accordion.Root>
+
+            <div className="pt-2 text-center text-xs text-muted-foreground">
+              <p className="mb-1">Your list stays on this device unless you turn on sync.</p>
+              <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                <a
+                  href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:text-foreground pointer-coarse:py-2"
+                >
+                  Privacy Policy
+                </a>
+                <span aria-hidden="true">·</span>
+                <a
+                  href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline hover:text-foreground pointer-coarse:py-2"
+                >
+                  Terms of Service
+                </a>
               </div>
             </div>
           </div>

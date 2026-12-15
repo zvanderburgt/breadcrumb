@@ -40,8 +40,8 @@ get an item onto the list so nothing waits on typing.
 Two people shopping one list is the feature; Google Sheets is just the transport, so the data stays in an account
 you control.
 
-- Incremental `values:batchUpdate` writes with a cursor in `localStorage`; 1s debounced local sync, 30s remote
-  poll, 5-minute clock-skew clamp.
+- Local edits trigger a sync after a one-second pause. While the app is visible and online, it checks for remote
+  changes after 15 seconds, then 30 and 60 seconds if the list stays unchanged. Changes reset the delay to 15 seconds.
 - Sign-in happens **once per device**: authorization code + PKCE with `access_type=offline`, exchanged by
   `netlify/functions/oauth-exchange.mts` (a browser cannot exchange a code without the client secret). The device
   keeps its own refresh token and renews against `/api/oauth/token` on later launches — no consent screen, no

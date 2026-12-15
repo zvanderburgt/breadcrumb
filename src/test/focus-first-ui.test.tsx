@@ -35,7 +35,8 @@ describe("AppHeader", () => {
     expect(screen.queryByLabelText("Install app")).not.toBeInTheDocument()
   })
 
-  it("shows syncing status without a spinning header animation", () => {
+  it("opens sync controls from the status badge without a spinning header animation", async () => {
+    const openSync = vi.fn()
     const { container } = render(
       <AppHeader
         isOnline={true}
@@ -54,11 +55,14 @@ describe("AppHeader", () => {
         learningProgressVisible={false}
         onToggleLearningProgress={vi.fn()}
         googleSheetsSyncStatus="syncing"
+        onSyncClick={openSync}
       />,
     )
 
     expect(screen.getByText("Syncing…")).toBeInTheDocument()
     expect(container.querySelector(".animate-spin")).toBeNull()
+    await userEvent.setup().click(screen.getByRole("button", { name: /Google Sheets sync,\s*Syncing/ }))
+    expect(openSync).toHaveBeenCalledOnce()
   })
 })
 
@@ -89,6 +93,7 @@ describe("ItemInputBar", () => {
       />,
     )
 
+    expect(screen.getByRole("button", { name: "Add item" })).toBeDisabled()
     expect(screen.queryByText("Add from recipe")).not.toBeInTheDocument()
     expect(screen.queryByText("Clear completed")).not.toBeInTheDocument()
 
@@ -130,7 +135,7 @@ describe("GrocerySection", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
         onRenameSection={vi.fn()}
         showConfidence={true}
@@ -155,7 +160,7 @@ describe("GrocerySection", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
         onRenameSection={vi.fn()}
         showConfidence={true}
@@ -187,7 +192,7 @@ describe("GroceryItemComponent", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
       />,
     )
@@ -196,7 +201,7 @@ describe("GroceryItemComponent", () => {
     expect(screen.queryByRole("button", { name: "Delete item" })).not.toBeInTheDocument()
     expect(screen.queryByText("Recategorize")).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Item actions" }))
+    await user.click(screen.getByRole("button", { name: "Actions for Apples" }))
 
     expect(screen.getByText("Recategorize")).toBeInTheDocument()
     expect(screen.getByText("Rename item")).toBeInTheDocument()
@@ -219,12 +224,12 @@ describe("GroceryItemComponent", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
       />,
     )
 
-    await user.click(screen.getByRole("button", { name: "Item actions" }))
+    await user.click(screen.getByRole("button", { name: "Actions for Apples" }))
     await user.click(screen.getByText("Recategorize"))
 
     expect(screen.getByRole("dialog")).toBeInTheDocument()
@@ -249,7 +254,7 @@ describe("GroceryItemComponent", () => {
         onToggle={onToggle}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
       />,
     )
@@ -264,10 +269,26 @@ describe("GroceryItemComponent", () => {
 
     // The actions menu must be a sibling of the label: nesting a button inside
     // a <label> is invalid markup and makes AT announce the row as one control.
-    expect(screen.getByRole("button", { name: "Item actions" }).closest("label")).toBeNull()
+    expect(screen.getByRole("button", { name: "Actions for Apples" }).closest("label")).toBeNull()
 
-    await user.click(screen.getByRole("button", { name: "Item actions" }))
+    await user.click(screen.getByRole("button", { name: "Actions for Apples" }))
     expect(onToggle).toHaveBeenCalledTimes(2)
+  })
+
+  it("adjusts quantities inline without checking the item or going below one", async () => {
+    const user = userEvent.setup()
+    const props = {
+      onAdjustQuantity: vi.fn(), onToggle: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(),
+    }
+    const item = { id: "a", name: "Apples", checked: false, addedAt: 1 }
+    const { rerender } = render(<GroceryItemComponent item={item} {...props} />)
+    expect(screen.queryByRole("button", { name: /Decrease quantity/ })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Increase quantity of Apples" }))
+    expect(props.onAdjustQuantity).toHaveBeenCalledWith("a", 1)
+    rerender(<GroceryItemComponent item={{ ...item, quantity: 2 }} {...props} />)
+    await user.click(screen.getByRole("button", { name: "Decrease quantity of Apples" }))
+    expect(props.onAdjustQuantity).toHaveBeenLastCalledWith("a", -1)
+    expect(props.onToggle).not.toHaveBeenCalled()
   })
 
   it("only shows a quantity marker when it is not the default 1", () => {
@@ -285,7 +306,7 @@ describe("GroceryItemComponent", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
       />,
     )
@@ -301,7 +322,7 @@ describe("GroceryItemComponent", () => {
         onToggle={vi.fn()}
         onDelete={vi.fn()}
         onEdit={vi.fn()}
-        onQuantityChange={vi.fn()}
+        onAdjustQuantity={vi.fn()}
         onCategoryChange={vi.fn()}
       />,
     )

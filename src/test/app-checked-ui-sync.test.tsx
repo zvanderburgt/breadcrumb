@@ -105,6 +105,10 @@ describe('App checked-state rendering', () => {
 
     render(<App />)
 
+    const increase = await screen.findByRole('button', { name: 'Increase quantity of Apples' })
+    await user.dblClick(increase)
+    expect(await screen.findByRole('checkbox', { name: 'Apples, quantity 3' })).not.toBeChecked()
+    await user.dblClick(screen.getByRole('button', { name: 'Decrease quantity of Apples' }))
     const checkbox = await screen.findByRole('checkbox', { name: 'Apples' })
     await user.click(checkbox)
 
