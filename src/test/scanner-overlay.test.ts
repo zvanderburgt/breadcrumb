@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
-const css = readFileSync(path.join(process.cwd(), 'src/index.css'), 'utf8')
+const css = readFileSync(path.join(process.cwd(), 'src/main.css'), 'utf8')
 
 describe('scanner overlay styles', () => {
   afterEach(() => {

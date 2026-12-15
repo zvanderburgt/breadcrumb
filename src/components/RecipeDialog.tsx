@@ -8,8 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Plus, Minus, Sparkle, Link, Heart } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { SavedRecipe } from '@/lib/types'
-import { extractRecipe } from '@/lib/recipe-extractor'
+import { extractRecipe, extractRecipeFromText } from '@/lib/recipe-extractor'
 
 interface RecipeDialogProps {
   open: boolean
@@ -60,75 +59,24 @@ export function RecipeDialog({ open, onClose, onRecipeParsed }: RecipeDialogProp
 
       const html = await response.text()
       
-      // Step 2: Try local extraction (schema.org + regex) - PHASE 1: On-device processing
+      // Step 2: Local extraction (schema.org + regex)
       const localResult = extractRecipe(html)
       
-      if (localResult && localResult.ingredients.length > 0) {
-        // Successfully extracted locally!
-        const title = localResult.title || 'Recipe'
-        const saveOptions = saveAsFavorite ? {
-          save: true,
-          name: recipeName || title,
-          url: recipeUrl,
-          servings: localResult.servings
-        } : undefined
-
-        onRecipeParsed(localResult.ingredients, saveOptions)
-        
-        setRecipeUrl('')
-        setRecipeName('')
-        setSaveAsFavorite(false)
-        onClose()
+      if (!localResult || localResult.ingredients.length === 0) {
+        toast.error('No ingredients found on that page. Try copying the recipe text into the Paste Text tab.')
         return
       }
 
-      // Step 3: Fallback to cloud LLM only if local extraction failed
-      if (!navigator.onLine) {
-        toast.error('Cloud recipe parsing is unavailable while offline')
-        setIsProcessing(false)
-        return
-      }
-
-      toast.info('Local extraction didn\'t find enough data, trying cloud AI...')
-      
-      const parsePrompt = window.spark.llmPrompt`You are a recipe parser. Extract all ingredients from this recipe webpage HTML.
-
-HTML Content:
-${html.substring(0, 50000)}
-
-Instructions:
-1. Look for JSON-LD schema markup (application/ld+json) which often contains structured recipe data
-2. Look for common recipe HTML structures with classes like "ingredient", "recipe-ingredient", etc.
-3. Extract the recipe title, servings, and ingredients with quantities and units
-
-Return a JSON object with:
-{
-  "title": "Recipe Title",
-  "servings": number,
-  "ingredients": [
-    {"name": "ingredient", "quantity": number, "unit": "unit"},
-    ...
-  ]
-}`
-
-      const result = await window.spark.llm(parsePrompt, 'gpt-4o', true)
-      const parsed = JSON.parse(result)
-
-      if (!parsed.ingredients || parsed.ingredients.length === 0) {
-        toast.error('No ingredients found in recipe')
-        setIsProcessing(false)
-        return
-      }
-
-      const title = parsed.title || 'Recipe'
+      const title = localResult.title || 'Recipe'
       const saveOptions = saveAsFavorite ? {
         save: true,
         name: recipeName || title,
         url: recipeUrl,
-        servings: parsed.servings || servings
+        servings: localResult.servings
       } : undefined
 
-      onRecipeParsed(parsed.ingredients, saveOptions)
+      onRecipeParsed(localResult.ingredients, saveOptions)
+      
       setRecipeUrl('')
       setRecipeName('')
       setSaveAsFavorite(false)
@@ -147,68 +95,30 @@ Return a JSON object with:
     }
   }
 
-  const handleParseText = async () => {
-    if (!navigator.onLine) {
-      toast.error('Recipe text parsing requires an internet connection')
-      return
-    }
-
+  const handleParseText = () => {
     if (!recipeText.trim()) {
       toast.error('Please enter a recipe')
       return
     }
 
-    setIsProcessing(true)
-
-    try {
-      const prompt = window.spark.llmPrompt`You are a recipe parser. Extract all ingredients from this recipe text and convert them to a structured format.
-
-Recipe text:
-${recipeText}
-
-Number of servings: ${servings}
-
-Extract each ingredient with its quantity and unit. Normalize quantities to be numeric values. For example:
-- "2 cups flour" → name: "flour", quantity: 2, unit: "cups"
-- "1 lb chicken breast" → name: "chicken breast", quantity: 1, unit: "lb"
-- "salt to taste" → name: "salt", quantity: 1, unit: "pinch"
-- "3-4 cloves garlic" → name: "garlic", quantity: 3.5, unit: "cloves"
-
-Return ONLY a JSON object with a single property "ingredients" that contains an array of ingredient objects. Format:
-{
-  "ingredients": [
-    {"name": "ingredient name", "quantity": numeric_value, "unit": "unit_string"},
-    ...more ingredients
-  ]
-}`
-
-      const response = await window.spark.llm(prompt, 'gpt-4o', true)
-      const parsed = JSON.parse(response)
-
-      if (!parsed.ingredients || parsed.ingredients.length === 0) {
-        toast.error('No ingredients found in recipe')
-        setIsProcessing(false)
-        return
-      }
-
-      const saveOptions = saveAsFavorite ? {
-        save: true,
-        name: recipeName || 'Custom Recipe',
-        servings: servings
-      } : undefined
-
-      onRecipeParsed(parsed.ingredients, saveOptions)
-      setRecipeText('')
-      setRecipeName('')
-      setServings(4)
-      setSaveAsFavorite(false)
-      onClose()
-    } catch (error) {
-      console.error('Recipe parsing error:', error)
-      toast.error('Failed to parse recipe. Please try again.')
-    } finally {
-      setIsProcessing(false)
+    const ingredients = extractRecipeFromText(recipeText)
+    if (ingredients.length === 0) {
+      toast.error('No ingredients found in recipe')
+      return
     }
+
+    const saveOptions = saveAsFavorite ? {
+      save: true,
+      name: recipeName || 'Custom Recipe',
+      servings: servings
+    } : undefined
+
+    onRecipeParsed(ingredients, saveOptions)
+    setRecipeText('')
+    setRecipeName('')
+    setServings(4)
+    setSaveAsFavorite(false)
+    onClose()
   }
 
   const handleSubmit = () => {

@@ -377,3 +377,21 @@ export function extractRecipe(html: string): RecipeData | null {
   // No recipe found
   return null;
 }
+
+/**
+ * Extract ingredients from plain pasted recipe text (one ingredient per line).
+ */
+export function extractRecipeFromText(
+  text: string,
+): Array<{ name: string; quantity: number; unit: string }> {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[\s•\-*·◦▪▸►]+/, "").trim())
+    .filter((line) => line.length > 0 && !/^(ingredients|directions|instructions|steps):?$/i.test(line))
+    .map((line) => parseIngredientString(line))
+    .filter(
+      (item): item is { name: string; quantity: number; unit: string } =>
+        item !== null && item.name.length > 0,
+    )
+    .slice(0, 50);
+}
