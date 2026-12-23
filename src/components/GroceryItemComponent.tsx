@@ -28,6 +28,7 @@ import { STORE_CATEGORIES, categorizeItem } from '@/lib/category-mapper'
 
 interface GroceryItemProps {
   item: GroceryItem
+  showCategoryAction?: boolean
   onToggle: (id: string) => void
   onDelete: (id: string) => void
   onEdit: (id: string, name: string) => void
@@ -36,14 +37,14 @@ interface GroceryItemProps {
   learnedBrands?: LearnedBrand[]
 }
 
-export const GroceryItemComponent = memo(function GroceryItemComponent({ item, onToggle, onDelete, onEdit, onAdjustQuantity, onCategoryChange, learnedBrands }: GroceryItemProps) {
+export const GroceryItemComponent = memo(function GroceryItemComponent({ item, showCategoryAction, onToggle, onDelete, onEdit, onAdjustQuantity, onCategoryChange, learnedBrands }: GroceryItemProps) {
   const shouldReduceMotion = useReducedMotion()
   const [isRenameOpen, setIsRenameOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [isRecategorizeOpen, setIsRecategorizeOpen] = useState(false)
   const [selectedCategory, setSelectedCategory] = useState<string>(item.category ?? 'auto')
   const quantity = item.quantity ?? 1
-  const categoryOptions = Object.entries(STORE_CATEGORIES).filter(([value]) => value !== 'other')
+  const categoryOptions = Object.entries(STORE_CATEGORIES)
 
   const itemTransition = shouldReduceMotion
     ? { duration: 0 }
@@ -75,11 +76,11 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
       <motion.div
         layout
         initial={shouldReduceMotion ? false : { opacity: 0, y: -8, filter: 'blur(8px)' }}
-        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)', x: item.checked ? 8 : 0 }}
+        animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, filter: 'blur(0px)' }}
         exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.97, filter: 'blur(6px)' }}
         transition={itemTransition}
         className={cn(
-          'flex items-stretch bg-card rounded-lg border border-border',
+          'flex flex-wrap items-stretch bg-card rounded-lg border border-border',
           'hover:border-primary/30 transition-colors group',
           item.checked && 'opacity-60'
         )}
@@ -130,7 +131,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
             )}
             <span aria-live="polite" aria-atomic="true" className="text-sm font-semibold tabular-nums">
               <span className="sr-only">{item.name}, quantity {quantity}</span>
-              {quantity > 1 && <span aria-hidden="true">×{quantity}</span>}
+              {quantity !== 1 && <span aria-hidden="true">×{quantity}</span>}
             </span>
             <Button
               variant="ghost"
@@ -173,6 +174,14 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
+        {showCategoryAction && !item.checked && onCategoryChange && (
+          <div className="basis-full pl-10 pb-1">
+            <Button variant="link" className="h-11 px-1 text-sm" onClick={openRecategorizeDialog}
+              aria-label={`Choose section for ${item.name}`}>
+              Choose section
+            </Button>
+          </div>
+        )}
       </motion.div>
 
       <RenameItemDialog
@@ -191,20 +200,19 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, o
             </DialogDescription>
           </DialogHeader>
           <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-            <SelectTrigger aria-label="Category" className="w-full">
+            <SelectTrigger aria-label="Category" className="w-full data-[size=default]:h-11">
               <SelectValue placeholder="Select category" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="auto">
                 <span className="inline-flex items-center gap-2">
-                  <span>✨</span>
+                  <ArrowsClockwise className="size-4" aria-hidden="true" />
                   <span>Automatic ({STORE_CATEGORIES[categorizeItem(item.name, learnedBrands)].name})</span>
                 </span>
               </SelectItem>
               {categoryOptions.map(([value, info]) => (
                 <SelectItem key={value} value={value}>
                   <span className="inline-flex items-center gap-2">
-                    <span>{info.icon}</span>
                     <span>{info.name}</span>
                   </span>
                 </SelectItem>

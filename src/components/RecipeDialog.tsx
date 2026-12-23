@@ -142,7 +142,7 @@ export function RecipeDialog({ open, onClose, onRecipeParsed }: RecipeDialogProp
             Add Recipe
           </DialogTitle>
           <DialogDescription>
-            Import a recipe from a URL or paste the text to automatically extract ingredients.
+            Import a link or paste one ingredient per line. Measurements stay with each item.
           </DialogDescription>
         </DialogHeader>
 
@@ -172,40 +172,6 @@ export function RecipeDialog({ open, onClose, onRecipeParsed }: RecipeDialogProp
               <p className="text-xs text-muted-foreground">
                 Enter a URL from popular recipe sites like AllRecipes, Food Network, NYT Cooking, etc.
               </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="servings-url">Number of Servings</Label>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-9 w-9"
-                  onClick={() => adjustServings(-1)}
-                  disabled={servings <= 1}
-                >
-                  <Minus className="h-4 w-4" />
-                </Button>
-                <Input
-                  id="servings-url"
-                  type="number"
-                  value={servings}
-                  onChange={(e) => setServings(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="text-center w-20 h-9"
-                  min="1"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-9 w-9"
-                  onClick={() => adjustServings(1)}
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
-                <span className="text-sm text-muted-foreground">servings</span>
-              </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-border">
@@ -246,43 +212,9 @@ export function RecipeDialog({ open, onClose, onRecipeParsed }: RecipeDialogProp
                 id="recipe-text"
                 value={recipeText}
                 onChange={(e) => setRecipeText(e.target.value)}
-                placeholder="Paste recipe here... Example:&#10;&#10;Ingredients:&#10;2 cups all-purpose flour&#10;1 tsp baking powder&#10;1/2 cup butter&#10;3 eggs&#10;1 cup sugar&#10;1 tsp vanilla extract"
-                className="min-h-[300px] font-mono text-sm resize-none"
+                placeholder="Paste ingredients…&#10;&#10;Ingredients:&#10;2 cups all-purpose flour&#10;1 tsp baking powder&#10;1/2 cup butter&#10;3 eggs&#10;1 cup sugar&#10;1 tsp vanilla extract"
+                className="min-h-36 max-h-[35dvh] font-medium resize-y"
               />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="servings-text">Number of Servings</Label>
-              <div className="flex items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-9 w-9"
-                  onClick={() => adjustServings(-1)}
-                  disabled={servings <= 1}
-                >
-                  <Minus className="h-4 w-4" />
-                </Button>
-                <Input
-                  id="servings-text"
-                  type="number"
-                  value={servings}
-                  onChange={(e) => setServings(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="text-center w-20 h-9"
-                  min="1"
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-9 w-9"
-                  onClick={() => adjustServings(1)}
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
-                <span className="text-sm text-muted-foreground">servings</span>
-              </div>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-border">
@@ -311,25 +243,60 @@ export function RecipeDialog({ open, onClose, onRecipeParsed }: RecipeDialogProp
                     placeholder="e.g., Mom's Chocolate Chip Cookies"
                     className="h-9 text-sm"
                   />
+                  <div className="space-y-2">
+                    <Label htmlFor="servings-text">Original servings</Label>
+                    <div className="flex items-center gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-11"
+                        aria-label="Decrease servings"
+                        onClick={() => adjustServings(-1)}
+                        disabled={servings <= 1}
+                      >
+                        <Minus className="h-4 w-4" />
+                      </Button>
+                      <Input
+                        id="servings-text"
+                        type="number"
+                        value={servings}
+                        onChange={(e) => setServings(Math.max(1, parseInt(e.target.value) || 1))}
+                        className="text-center w-20 h-9"
+                        min="1"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-11"
+                        aria-label="Increase servings"
+                        onClick={() => adjustServings(1)}
+                      >
+                        <Plus className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <p className="text-xs text-muted-foreground">Saved for reference. Ingredient amounts stay as entered.</p>
+                  </div>
                 </div>
               )}
             </div>
           </TabsContent>
         </Tabs>
 
-        <DialogFooter className="gap-2 sm:gap-0">
+        <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose} disabled={isProcessing}>
             Cancel
           </Button>
           <Button 
             onClick={handleSubmit} 
             disabled={(activeTab === 'url' ? !recipeUrl.trim() : !recipeText.trim()) || isProcessing} 
-            className="gap-2"
+            className="gap-2 h-11"
           >
             {isProcessing ? (
               <>
                 <Sparkle weight="fill" className="h-4 w-4 animate-pulse" />
-                Processing...
+                Processing…
               </>
             ) : (
               <>

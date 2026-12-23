@@ -76,7 +76,6 @@ describe("ItemInputBar", () => {
         newItemName=""
         onNewItemNameChange={vi.fn()}
         onAddItem={vi.fn()}
-        onKeyPress={vi.fn()}
         isListening={false}
         isSupported={true}
         onVoiceToggle={vi.fn()}
@@ -147,11 +146,11 @@ describe("GrocerySection", () => {
 
     expect(screen.getByLabelText("Produce icon")).toBeInTheDocument()
     expect(screen.queryByLabelText("Drag to reorder")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Rename section" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Rename section Produce" })).not.toBeInTheDocument()
     // "1 item" rather than a "0/1" fraction that reads like progress
     expect(screen.getByText("1 item")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: "Collapse section" }))
+    await user.click(screen.getByRole("button", { name: "Collapse section Produce" }))
     expect(onToggleCollapse).toHaveBeenCalledWith("produce")
 
     rerender(
@@ -171,7 +170,7 @@ describe("GrocerySection", () => {
     )
 
     expect(screen.getByLabelText("Drag to reorder")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Rename section" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Rename section Produce" })).toBeInTheDocument()
   })
 })
 

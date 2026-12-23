@@ -50,7 +50,7 @@ export function LearningTipDialog({ open, onClose }: LearningTipDialogProps) {
                   <div>
                     <p className="font-semibold text-foreground">After Shopping</p>
                     <p className="text-sm text-muted-foreground">
-                      Clear completed items to save this trip's pattern
+                      Choose Finish trip to save the order of two or more pickups.
                     </p>
                   </div>
                 </div>
@@ -60,7 +60,7 @@ export function LearningTipDialog({ open, onClose }: LearningTipDialogProps) {
                   <div>
                     <p className="font-semibold text-foreground">After 2 Trips</p>
                     <p className="text-sm text-muted-foreground">
-                      Lists will organize by store sections (produce, dairy, etc.)
+                      Sections and items begin to follow your pickup order.
                     </p>
                   </div>
                 </div>
@@ -68,9 +68,9 @@ export function LearningTipDialog({ open, onClose }: LearningTipDialogProps) {
                 <div className="flex gap-3">
                   <Sparkle weight="fill" className="h-5 w-5 text-accent mt-0.5 shrink-0" />
                   <div>
-                    <p className="font-semibold text-foreground">After 3+ Trips</p>
+                    <p className="font-semibold text-foreground">Custom aisle order</p>
                     <p className="text-sm text-muted-foreground">
-                      Smart sections appear with AI-generated names based on your shopping patterns
+                      Use Organize sections to move or rename aisles. Choose Use learned order in Shopping tools to reset your order.
                     </p>
                   </div>
                 </div>
@@ -159,7 +159,7 @@ export function LearningTipDialog({ open, onClose }: LearningTipDialogProps) {
 
         <DialogFooter>
           <Button onClick={onClose} className="w-full">
-            Got it!
+            Got it
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -75,7 +75,8 @@ export function FavoritesDialog({
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search favorites..."
+              aria-label="Search favorites"
+              placeholder="Search favorites…"
               className="pl-9"
             />
           </div>
@@ -112,8 +113,7 @@ export function FavoritesDialog({
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.9 }}
-                      className="group relative border border-border rounded-lg p-4 hover:border-primary/50 hover:bg-accent/20 transition-all cursor-pointer"
-                      onClick={() => handleSelect(recipe)}
+                      className="group relative border border-border rounded-lg p-4 hover:border-primary/50 hover:bg-accent/20 transition-colors focus-within:border-primary"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
@@ -151,7 +151,8 @@ export function FavoritesDialog({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity hover:bg-destructive hover:text-destructive-foreground"
+                            aria-label={`Delete recipe ${recipe.name}`}
+                            className="relative z-10 size-11 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 pointer-coarse:opacity-100 transition-opacity hover:bg-destructive hover:text-destructive-foreground"
                             onClick={(e) => handleDelete(e, recipe.id, recipe.name)}
                           >
                             <Trash className="h-4 w-4" />
@@ -159,7 +160,9 @@ export function FavoritesDialog({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-8 w-8"
+                            aria-label={`Add recipe ${recipe.name}`}
+                            onClick={() => handleSelect(recipe)}
+                            className="size-11 cursor-pointer after:absolute after:inset-0"
                           >
                             <Plus className="h-4 w-4" />
                           </Button>

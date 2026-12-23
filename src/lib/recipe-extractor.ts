@@ -136,33 +136,18 @@ function parseIngredients(
 function parseIngredientString(
   text: string,
 ): { name: string; quantity: number; unit: string } | null {
-  // Pattern: optional quantity + optional unit + ingredient name
-  // Examples: "1 cup flour", "2-3 tbsp sugar", "1/2 tsp salt", "flour"
-  const pattern =
-    /^([0-9]*\.?[0-9]+(?:\/[0-9]+)?)\s*(-\s*[0-9]*\.?[0-9]+(?:\/[0-9]+)?)?\s*([a-z]+)?\s+(.+)$/i;
-
-  const match = text.trim().match(pattern);
-  if (!match) {
-    // No quantity, just treat whole thing as ingredient name
-    return {
-      name: text.trim(),
-      quantity: 1,
-      unit: "",
-    };
+  // Only consume recognized units. In "2 red onions", red is part of the name.
+  const match = text.trim().match(
+    /^(?:(\d+)\s+)?(\d+\/\d+|\d*\.?\d+)\s*(cups?|tbsps?|tablespoons?|tsps?|teaspoons?|g|grams?|kg|oz|ounces?|lbs?|pounds?|ml|l|liters?|pinch|dash|drops?|cans?|cloves?|slices?|bunches?|sticks?)?\s+(.+)$/i,
+  );
+  if (!match || (match[1] && !match[2].includes("/"))) {
+    // Preserve unrecognized amounts such as ranges and Unicode fractions.
+    return { name: text.trim(), quantity: 1, unit: "" };
   }
-
-  const quantity1 = parseQuantityString(match[1]);
-  const quantity2 = match[2]
-    ? parseQuantityString(match[2].replace(/\s/g, ""))
-    : null;
-  const quantity = quantity2 ? (quantity1 + quantity2) / 2 : quantity1;
-  const unit = normalizeUnit(match[3] || "");
-  const name = match[4].trim();
-
   return {
-    name,
-    quantity: quantity || 1,
-    unit,
+    name: match[4].trim(),
+    quantity: Number(match[1] ?? 0) + parseQuantityString(match[2]),
+    unit: normalizeUnit(match[3] || ""),
   };
 }
 
@@ -179,7 +164,7 @@ function parseIngredientObject(
   let unit = "";
 
   if (obj.amount) {
-    quantity = Number(obj.amount) || 1;
+    quantity = parseQuantityString(String(obj.amount)) || 1;
   }
 
   if (obj.unitCode) {
@@ -310,7 +295,8 @@ function extractIngredientsFromRegex(
         // Avoid duplicates
         if (
           !ingredients.some(
-            (i) => i.name.toLowerCase() === parsed.name.toLowerCase(),
+            (i) => i.name.toLowerCase() === parsed.name.toLowerCase() &&
+              i.unit === parsed.unit && i.quantity === parsed.quantity,
           )
         ) {
           ingredients.push(parsed);

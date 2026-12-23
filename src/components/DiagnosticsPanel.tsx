@@ -25,11 +25,6 @@ import { DEFAULT_OPENCODE_ENDPOINT, allowOpenCodeModel, clearOpenCodeApiKey, get
 // order), so `coarse:h-11` is a no-op - `pointer-coarse:` is the working one.
 const TOUCH_TARGET = 'pointer-coarse:min-h-11'
 
-// The sheet's X is rendered inside ui/sheet.tsx as the only direct-child button,
-// so widen its hit area from the content instead of forking the shared primitive.
-const SHEET_CLOSE_TOUCH =
-  'pointer-coarse:[&>button]:min-h-11 pointer-coarse:[&>button]:min-w-11 pointer-coarse:[&>button]:grid pointer-coarse:[&>button]:place-items-center'
-
 // Show/Hide toggle sits on top of the key field; 44px tall on touch, 16px on desktop.
 const SECRET_TOGGLE_CLASS =
   'absolute right-2 top-1/2 -translate-y-1/2 rounded text-xs text-muted-foreground hover:text-foreground pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:px-2'
@@ -351,7 +346,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
   return (
     <>
       <Sheet open={open} onOpenChange={onClose}>
-        <SheetContent side="right" className={`w-full sm:w-96 overflow-y-auto p-6 sm:p-8 ${SHEET_CLOSE_TOUCH}`}>
+        <SheetContent side="right" className="w-full sm:w-96 overflow-y-auto overscroll-contain p-6 sm:p-8">
           <SheetHeader className="p-0 mb-1 pointer-coarse:pr-10">
             <SheetTitle className="flex items-center gap-2 text-lg sm:text-xl">
               <GearSix size={20} className="shrink-0" />

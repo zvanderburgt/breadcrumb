@@ -12,7 +12,7 @@ export function StatsCard({ tripCount, itemsLearned }: StatsCardProps) {
   
   return (
     <Card className="p-4 bg-gradient-to-br from-primary/5 to-accent/5 border-primary/20">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
             <Brain weight="fill" className="h-5 w-5 text-primary" />
@@ -27,7 +27,7 @@ export function StatsCard({ tripCount, itemsLearned }: StatsCardProps) {
         
         <div className="flex gap-2">
           {tripCount >= 2 && (
-            <Badge variant="secondary" className="gap-1.5 bg-accent/20 text-accent-foreground">
+            <Badge variant="secondary" className="gap-1.5 bg-primary/10 text-foreground">
               <TrendUp className="h-3 w-3" />
               <span className="text-xs font-semibold">Active</span>
             </Badge>
