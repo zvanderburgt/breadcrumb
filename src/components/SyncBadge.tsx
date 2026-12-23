@@ -32,8 +32,8 @@ function presentation({ status, pendingWrites = 0, isOnline, needsReconnect }: S
 export function SyncBadge(props: SyncBadgeProps) {
   const { label, icon: Icon, color } = presentation(props)
   return (
-    <Badge variant="outline" className={`gap-1.5 rounded-full px-2.5 max-[360px]:px-1.5 py-1 text-xs font-semibold ${color ?? 'text-muted-foreground'}`}>
-      <Icon aria-hidden="true" className="size-3.5 max-[360px]:hidden" />
+    <Badge variant="outline" className={`gap-1.5 rounded-full px-2.5 max-[390px]:px-1.5 py-1 text-xs font-semibold ${color ?? 'text-muted-foreground'}`}>
+      <Icon aria-hidden="true" className="size-3.5 max-[390px]:hidden" />
       {label}
     </Badge>
   )

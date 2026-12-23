@@ -69,10 +69,11 @@ export const AppHeader = memo(function AppHeader({
   const unresolvedLabel = unresolvedItems === 1 ? 'item left' : 'items left'
 
   return (
-    <header className="bg-background border-b border-border pt-safe">
+    <header className="bg-background pt-safe">
       <div className="px-3 sm:px-5 py-1.5">
-        <div className="flex items-center gap-1 sm:gap-2">
-          <h1 className="mr-auto text-lg min-[360px]:text-xl sm:text-2xl font-bold tracking-tight">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+          <h1 className="mr-auto flex items-center gap-2 text-lg min-[360px]:text-xl sm:text-2xl font-bold tracking-tight text-brand-ink">
+            <img src="/favicon.svg" alt="" width="30" height="30" className={canToggleLearningProgress ? 'max-[360px]:hidden' : undefined} />
             Breadcrumb
           </h1>
           {(!googleSheetsSyncStatus || isOnline) && (
@@ -101,13 +102,13 @@ export const AppHeader = memo(function AppHeader({
             <Button
               variant={learningProgressVisible ? 'secondary' : 'ghost'}
               size="icon"
-              className="size-11 rounded-full"
+              className="size-11 rounded-full text-plum"
               onClick={onToggleLearningProgress}
               title="Learning progress"
               aria-label={learningProgressVisible ? 'Hide learning progress card' : 'Show learning progress card'}
               aria-pressed={learningProgressVisible}
             >
-              <Brain aria-hidden="true" weight={learningProgressVisible ? 'fill' : 'regular'} />
+              <Brain className="size-5" aria-hidden="true" weight={learningProgressVisible ? 'fill' : 'regular'} />
             </Button>
           )}
           {pwaInstall.canInstall && !pwaInstall.isIOS && (
@@ -123,9 +124,9 @@ export const AppHeader = memo(function AppHeader({
         </div>
         {totalItems > 0 && (
           <div className="flex items-center gap-3 pb-1 text-xs font-medium tabular-nums text-muted-foreground">
-            <span className="shrink-0" aria-live="polite">{unresolvedItems} {unresolvedLabel}</span>
-            <Progress value={progress} aria-label="Shopping progress" className="h-1.5" />
-            <span className="shrink-0">{progress}% complete</span>
+            <span className="shrink-0 font-bold text-foreground" aria-live="polite">{unresolvedItems} {unresolvedLabel}</span>
+            <Progress value={progress} aria-label="Shopping progress" className="shopping-progress h-1.5 bg-primary/15" />
+            <span className="shrink-0 font-semibold text-brand-ink">{progress}% complete</span>
           </div>
         )}
       </div>

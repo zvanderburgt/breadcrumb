@@ -80,9 +80,8 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
         exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.97, filter: 'blur(6px)' }}
         transition={itemTransition}
         className={cn(
-          'flex flex-wrap items-stretch bg-card rounded-lg border border-border',
-          'hover:border-primary/30 transition-colors group',
-          item.checked && 'opacity-60'
+          'flex flex-wrap items-stretch transition-colors hover:bg-muted/50',
+          item.checked && 'text-muted-foreground'
         )}
       >
         {/*
@@ -94,7 +93,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
         */}
         <label
           htmlFor={`item-${item.id}`}
-          className="flex flex-1 min-w-0 items-start gap-2 min-h-12 cursor-pointer select-none rounded-lg pl-3 pr-1 py-2.5"
+          className="flex flex-1 min-w-0 items-start gap-3 min-h-12 cursor-pointer select-none rounded-md pl-2 pr-1 py-3 max-[360px]:gap-2 max-[360px]:pl-1"
         >
           <Checkbox
             id={`item-${item.id}`}
@@ -103,11 +102,11 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
             /* Explicit name so the visible "×N" chip (aria-hidden) and the
                quantity never collapse into "Apples3" for screen readers. */
             aria-label={quantity === 1 ? item.name : `${item.name}, quantity ${quantity}`}
-            className="h-6 w-6 shrink-0 mt-0.5"
+            className="size-6 shrink-0 rounded-[8px] border-[1.5px] border-muted-foreground/80"
           />
           <span
             className={cn(
-              'min-w-0 text-base font-medium tracking-wide whitespace-normal wrap-anywhere leading-snug',
+              'min-w-0 text-base font-medium max-[360px]:tracking-tight whitespace-normal wrap-anywhere leading-6',
               item.checked && 'line-through text-muted-foreground'
             )}
           >
@@ -117,7 +116,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
 
         <div className="flex items-center pr-0.5">
           <div role="group" aria-label={`Quantity for ${item.name}`}
-            className="flex items-center rounded-full bg-muted/60">
+            className={cn('flex items-center rounded-full', quantity > 1 && 'bg-secondary text-secondary-foreground')}>
             {quantity > 1 && (
               <Button
                 variant="ghost"
@@ -140,7 +139,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
               aria-label={`Increase quantity of ${item.name}`}
               onClick={handleIncrement}
             >
-              <Plus aria-hidden="true" />
+              <Plus aria-hidden="true" weight="bold" />
             </Button>
           </div>
           <DropdownMenu>
@@ -152,7 +151,7 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
                 title="Item actions"
                 aria-label={`Actions for ${item.name}`}
               >
-                <DotsThree className="h-4 w-4" />
+                <DotsThree className="size-5" weight="bold" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

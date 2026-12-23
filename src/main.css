@@ -13,73 +13,74 @@
 @custom-variant pwa (@media (display-mode: standalone));
 
 :root {
+  color-scheme: light;
   --radius: 0.75rem;
-  --background: oklch(0.98 0.01 145);
-  --foreground: oklch(0.25 0.02 145);
-  --card: oklch(0.96 0.01 145);
-  --card-foreground: oklch(0.25 0.02 145);
-  --popover: oklch(0.99 0.005 145);
-  --popover-foreground: oklch(0.25 0.02 145);
-  --primary: oklch(0.55 0.19 145);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.92 0.02 145);
-  --secondary-foreground: oklch(0.25 0.02 145);
-  --muted: oklch(0.94 0.01 145);
-  --muted-foreground: oklch(0.5 0.01 145);
-  --accent: oklch(0.65 0.21 35);
-  --accent-foreground: oklch(1 0 0);
-  --destructive: oklch(0.55 0.22 25);
-  --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.88 0.01 145);
-  --input: oklch(0.88 0.01 145);
-  --ring: oklch(0.55 0.19 145);
+  --background: #f7f7f1;
+  --foreground: #192e28;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --primary: #087451;
+  --primary-foreground: #ffffff;
+  --secondary: #e4f1e9;
+  --secondary-foreground: #15553e;
+  --muted: #eff2ee;
+  --muted-foreground: #586963;
+  --accent: #b54c14;
+  --accent-foreground: #ffffff;
+  --destructive: #b82e40;
+  --destructive-foreground: #ffffff;
+  --border: #dfe5df;
+  --input: #cad6cf;
+  --ring: var(--primary);
+  --brand-ink: #104d39;
+  --surface-shadow: 0 1px 2px #0f37200a, 0 4px 14px #0f372006;
+
+  /* Consistent aisle colors in the list and the section organizer. */
+  --leaf: #267342;
+  --citrus: #a14e09;
+  --berry: #af3855;
+  --blue: #355fbb;
+  --teal: #006e7a;
+  --plum: #7950ae;
+}
+
+@utility dark-palette {
+  color-scheme: dark;
+  --background: #111c1a;
+  --foreground: #f2f6f1;
+  --card: #1c2a28;
+  --primary: #62d5a3;
+  --primary-foreground: #092f24;
+  --secondary: #263e36;
+  --secondary-foreground: #b3ecd0;
+  --muted: #283734;
+  --muted-foreground: #acbfb8;
+  --accent: #ffae70;
+  --accent-foreground: #3b200b;
+  --destructive: #ff8892;
+  --destructive-foreground: #420c18;
+  --border: #354642;
+  --input: #506862;
+  --brand-ink: #b6f2d6;
+  --leaf: #80dfa1;
+  --citrus: #ffb566;
+  --berry: #ff9eb4;
+  --blue: #9cbdff;
+  --teal: #69d5e0;
+  --plum: #c9a5ff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --ring: var(--primary);
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.15 0.01 145);
-    --foreground: oklch(0.95 0.005 145);
-    --card: oklch(0.18 0.01 145);
-    --card-foreground: oklch(0.95 0.005 145);
-    --popover: oklch(0.16 0.01 145);
-    --popover-foreground: oklch(0.95 0.005 145);
-    --primary: oklch(0.60 0.19 145);
-    --primary-foreground: oklch(0.98 0.005 145);
-    --secondary: oklch(0.25 0.02 145);
-    --secondary-foreground: oklch(0.95 0.005 145);
-    --muted: oklch(0.22 0.01 145);
-    --muted-foreground: oklch(0.65 0.01 145);
-    --accent: oklch(0.70 0.21 35);
-    --accent-foreground: oklch(0.98 0.005 145);
-    --destructive: oklch(0.60 0.22 25);
-    --destructive-foreground: oklch(0.98 0.005 145);
-    --border: oklch(0.28 0.01 145);
-    --input: oklch(0.28 0.01 145);
-    --ring: oklch(0.60 0.19 145);
-  }
+  :root { @apply dark-palette; }
 }
 
-.dark {
-  --background: oklch(0.15 0.01 145);
-  --foreground: oklch(0.95 0.005 145);
-  --card: oklch(0.18 0.01 145);
-  --card-foreground: oklch(0.95 0.005 145);
-  --popover: oklch(0.16 0.01 145);
-  --popover-foreground: oklch(0.95 0.005 145);
-  --primary: oklch(0.60 0.19 145);
-  --primary-foreground: oklch(0.98 0.005 145);
-  --secondary: oklch(0.25 0.02 145);
-  --secondary-foreground: oklch(0.95 0.005 145);
-  --muted: oklch(0.22 0.01 145);
-  --muted-foreground: oklch(0.65 0.01 145);
-  --accent: oklch(0.70 0.21 35);
-  --accent-foreground: oklch(0.98 0.005 145);
-  --destructive: oklch(0.60 0.22 25);
-  --destructive-foreground: oklch(0.98 0.005 145);
-  --border: oklch(0.28 0.01 145);
-  --input: oklch(0.28 0.01 145);
-  --ring: oklch(0.60 0.19 145);
-}
+.dark { @apply dark-palette; }
 
 @theme inline {
   --radius-sm: calc(var(--radius) * 0.5);
@@ -88,6 +89,10 @@
   --radius-xl: calc(var(--radius) * 2);
   --radius-2xl: calc(var(--radius) * 3);
   --radius-full: 9999px;
+  --color-brand-ink: var(--brand-ink);
+  --color-citrus: var(--citrus);
+  --color-plum: var(--plum);
+  --color-blue: var(--blue);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -239,6 +244,45 @@
       display: none;
     }
   }
+}
+
+.aisle {
+  --aisle-color: var(--muted-foreground);
+  --aisle-wash: color-mix(in srgb, var(--aisle-color) 13%, var(--card));
+  box-shadow: var(--surface-shadow);
+}
+
+.aisle:is([data-section="produce"], [data-section="household"]) { --aisle-color: var(--leaf); }
+.aisle:is([data-section="bakery"], [data-section="snacks"], [data-section="pantry"]) { --aisle-color: var(--citrus); }
+.aisle:is([data-section="meat"], [data-section="canned"], [data-section="condiments"]) { --aisle-color: var(--berry); }
+.aisle:is([data-section="dairy"], [data-section="frozen"]) { --aisle-color: var(--blue); }
+.aisle:is([data-section="seafood"], [data-section="beverages"]) { --aisle-color: var(--teal); }
+.aisle:is([data-section="deli"], [data-section="personal-care"]) { --aisle-color: var(--plum); }
+
+.aisle-heading {
+  background: linear-gradient(105deg, var(--aisle-wash), color-mix(in srgb, var(--aisle-wash) 45%, var(--card)));
+}
+
+.aisle-icon {
+  background: var(--aisle-color);
+  color: var(--card);
+}
+
+.aisle-count {
+  color: var(--aisle-color);
+  background: color-mix(in srgb, var(--aisle-color) 11%, var(--card));
+}
+
+.shopping-progress [data-slot="progress-indicator"] {
+  background: linear-gradient(90deg, var(--primary), #10a575);
+  border-radius: inherit;
+}
+
+.item-composer {
+  background: linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(110deg, color-mix(in srgb, var(--primary) 48%, var(--card)), var(--border) 55%,
+      color-mix(in srgb, var(--citrus) 45%, var(--card))) border-box;
+  box-shadow: 0 2px 4px #103b2d08, 0 5px 14px #103b2d0a;
 }
 
 #qr-shaded-region,

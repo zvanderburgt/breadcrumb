@@ -32,7 +32,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Label } from '@/components/ui/label'
 import { categorizeItem } from '@/lib/category-mapper'
-import { ShoppingCart, Lightbulb, Camera, CheckCircle } from '@phosphor-icons/react'
+import { Lightbulb, Camera, CheckCircle } from '@phosphor-icons/react'
 import { toast, Toaster } from 'sonner'
 import { motion, AnimatePresence, Reorder, useDragControls, useReducedMotion } from 'framer-motion'
 import { useVoiceInput } from '@/hooks/use-voice-input'
@@ -1072,19 +1072,20 @@ function App() {
               animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
               exit={shouldReduceMotion ? undefined : { opacity: 0, y: -12, scale: 0.985, filter: 'blur(8px)' }}
               transition={shellTransition}
-              className="text-center py-12 coarse:py-6 space-y-3 coarse:space-y-2"
+              className="text-center py-[clamp(1.25rem,6vh,4.5rem)] space-y-3"
             >
-              <ShoppingCart className="mx-auto size-10 text-primary" weight="duotone" aria-hidden="true" />
-              <h2 className="text-xl font-bold">Start your shopping list</h2>
-              <p className="mx-auto max-w-xs text-sm text-muted-foreground">
+              <img src="/market-basket.svg" alt="" width="220" height="148"
+                className="mx-auto mb-5 h-auto w-44 sm:w-52 [@media(max-height:500px)]:hidden" />
+              <h2 className="text-2xl tracking-tight font-bold text-brand-ink">Start your shopping list</h2>
+              <p className="mx-auto max-w-xs text-[15px] leading-relaxed text-muted-foreground">
                 Check off items as you pick them up so Breadcrumb can learn your route.
               </p>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button variant="outline" onClick={() => setIsScanOpen(true)} className="h-11">
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <Button onClick={() => setIsScanOpen(true)} className="h-11">
                   <Camera aria-hidden="true" /> Scan a list
                 </Button>
                 <Button variant="ghost" onClick={() => setShowLearningTip(true)} className="h-11">
-                  <Lightbulb aria-hidden="true" /> How it works
+                  <Lightbulb weight="duotone" className="size-5 text-citrus" aria-hidden="true" /> How it works
                 </Button>
               </div>
             </motion.div>
@@ -1098,7 +1099,7 @@ function App() {
               className="space-y-2"
             >
               {tripComplete && !isOrganizeMode && (
-                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/25 bg-primary/5 p-3">
+                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/25 bg-linear-to-r from-secondary to-card p-3">
                   <div className="flex-1 min-w-40">
                     <h2 className="flex items-center gap-2 font-bold"><CheckCircle weight="fill" className="text-primary" aria-hidden="true" /> All picked up</h2>
                     <p className="text-sm text-muted-foreground">

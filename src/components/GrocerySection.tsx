@@ -4,7 +4,6 @@ import { GroceryItemComponent } from './GroceryItemComponent'
 import { RenameSectionDialog } from './RenameSectionDialog'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Separator } from '@/components/ui/separator'
 import { Button } from '@/components/ui/button'
 import { Check, Lightbulb, Sparkle, Pencil, ArrowUp, ArrowDown, DotsSixVertical, CaretDown, Carrot, Cow, Fish, Egg, Snowflake, Bread, BowlFood, Jar, Wine, Popcorn, Package, Flask, Broom, SprayBottle, Basket } from '@phosphor-icons/react'
 import { AnimatePresence, motion, useDragControls, useReducedMotion } from 'framer-motion'
@@ -29,7 +28,7 @@ interface GrocerySectionProps {
 }
 
 function SectionCategoryIcon({ sectionId, label }: { sectionId: string; label: string }) {
-  const className = 'h-4.5 w-4.5 text-primary'
+  const className = 'size-5'
 
   switch (sectionId) {
     case 'produce':
@@ -112,9 +111,9 @@ export const GrocerySection = memo(function GrocerySection({
   if (isOrganizeMode) {
     return (
       <>
-        <div className="flex items-center rounded-lg border bg-card px-1 py-2 select-none">
+        <div data-section={section.id} className="aisle aisle-heading flex items-center rounded-lg border px-1 py-2 select-none">
           <div
-            className="grid size-11 shrink-0 cursor-grab touch-none place-items-center text-muted-foreground active:cursor-grabbing"
+            className="grid size-11 shrink-0 cursor-grab touch-none place-items-center text-[var(--aisle-color)] active:cursor-grabbing"
             aria-label="Drag to reorder"
             onPointerDown={event => dragControls?.start(event)}
           >
@@ -152,8 +151,8 @@ export const GrocerySection = memo(function GrocerySection({
 
   return (
     <motion.div layout transition={cardTransition}>
-      <Card className={`gap-1 py-2 border-border/60 ${section.isLearned ? 'bg-accent/5 border-accent/20' : 'bg-card/50'} group overflow-hidden`}>
-        <CardHeader className={isCollapsed ? '' : 'pb-1'}>
+      <Card data-section={section.id} className="aisle gap-0 rounded-lg py-0 overflow-hidden">
+        <CardHeader className="aisle-heading block py-2">
           <div className="flex items-center gap-2 min-w-0">
             <Button
               variant="ghost"
@@ -174,7 +173,7 @@ export const GrocerySection = memo(function GrocerySection({
             </Button>
 
             <motion.div
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 ring-1 ring-primary/15"
+              className="flex h-8 w-8 shrink-0 items-center justify-center aisle-icon rounded-[10px]"
               animate={shouldReduceMotion ? undefined : {
                 scale: isCollapsed ? 0.96 : 1,
               }}
@@ -183,7 +182,7 @@ export const GrocerySection = memo(function GrocerySection({
               <SectionCategoryIcon sectionId={section.id} label={displayName} />
             </motion.div>
 
-            <h2 className="flex-1 min-w-0 text-sm font-bold uppercase tracking-wide text-foreground wrap-anywhere">
+            <h2 className="flex-1 min-w-0 text-[15px] font-bold tracking-tight text-foreground wrap-anywhere">
               {displayName}
             </h2>
 
@@ -200,7 +199,7 @@ export const GrocerySection = memo(function GrocerySection({
 
             <Badge
               variant="secondary"
-              className="shrink-0 gap-1 px-1.5 text-xs font-medium tabular-nums"
+              className="aisle-count shrink-0 gap-1 rounded-full px-2.5 text-xs font-semibold tabular-nums"
               title={
                 uncheckedCount === 0
                   ? 'All items picked up'
@@ -217,7 +216,6 @@ export const GrocerySection = memo(function GrocerySection({
               {totalCount} {totalCount === 1 ? 'item' : 'items'}
             </Badge>
           </div>
-          {!isCollapsed && <Separator className="mt-1" />}
         </CardHeader>
         <AnimatePresence initial={false}>
           {!isCollapsed && (
@@ -229,7 +227,7 @@ export const GrocerySection = memo(function GrocerySection({
               transition={cardTransition}
               style={{ overflow: 'hidden' }}
             >
-              <CardContent className="space-y-1 pt-0 pb-1">
+              <CardContent className="divide-y divide-border/80 px-2 max-[360px]:px-1">
                 <AnimatePresence mode="popLayout">
                   {section.items.map(item => (
                     <GroceryItemComponent

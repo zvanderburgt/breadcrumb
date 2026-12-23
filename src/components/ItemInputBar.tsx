@@ -78,7 +78,7 @@ export const ItemInputBar = memo(function ItemInputBar({
 
   return (
     <>
-      <div className="flex items-center gap-1 rounded-lg border bg-card p-1 shadow-xs">
+      <div className="item-composer flex items-center gap-1 rounded-lg border border-transparent p-1">
         <Input
           id="new-item-input"
           name="grocery-item"
@@ -91,7 +91,7 @@ export const ItemInputBar = memo(function ItemInputBar({
           }}
           enterKeyHint="done"
           placeholder={isListening ? 'Listening…' : 'Add an item…'}
-          className="min-w-0 flex-1 h-11 bg-background px-2 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 flex-1 h-11 border-transparent shadow-none bg-transparent px-3 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring"
           disabled={isListening}
         />
         <Button
@@ -101,12 +101,12 @@ export const ItemInputBar = memo(function ItemInputBar({
           className={
             isListening
               ? 'h-11 w-11 rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90 motion-safe:animate-pulse'
-              : 'h-11 w-11 rounded-full text-muted-foreground hover:text-foreground'
+              : 'h-11 w-11 rounded-full text-primary hover:text-brand-ink'
           }
           title={isSupported ? (isListening ? 'Stop voice input' : 'Voice input') : 'Voice input is not supported on this browser'}
           aria-label={isListening ? 'Stop listening' : 'Start voice input'}
         >
-          <Microphone className="size-5" aria-hidden="true" weight={isListening ? 'fill' : 'regular'} />
+          <Microphone className="size-5" aria-hidden="true" weight={isListening ? 'fill' : 'duotone'} />
         </Button>
         <Button
           size="icon"
@@ -123,11 +123,11 @@ export const ItemInputBar = memo(function ItemInputBar({
           onClick={onAddItem}
           disabled={isListening || !newItemName.trim()}
           size="icon"
-          className="h-11 w-11 rounded-full bg-primary hover:bg-primary/90"
+          className="size-11 rounded-[14px] bg-primary shadow-sm hover:bg-primary/90 disabled:opacity-60"
           title="Add item"
           aria-label="Add item"
         >
-          <Plus className="size-5" />
+          <Plus className="size-5" weight="bold" />
         </Button>
       </div>
 
@@ -144,15 +144,15 @@ export const ItemInputBar = memo(function ItemInputBar({
               <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">Add items</p>
               <div className="grid gap-2">
                 <Button variant="outline" className="justify-start h-11" onClick={() => handleToolAction(onRecipeClick)}>
-                  <Sparkle className="mr-2 h-4 w-4" />
+                  <Sparkle className="mr-1 size-5 text-citrus" weight="duotone" aria-hidden="true" />
                   Add from recipe
                 </Button>
                 <Button variant="outline" className="justify-start h-11" onClick={() => handleToolAction(onScanClick)}>
-                  <Camera className="mr-2 h-4 w-4" />
+                  <Camera className="mr-1 size-5 text-blue" weight="duotone" aria-hidden="true" />
                   Scan with camera
                 </Button>
                 <Button variant="outline" className="justify-start h-11" onClick={() => handleToolAction(onBulkAddClick)}>
-                  <TextAlignLeft className="mr-2 h-4 w-4" />
+                  <TextAlignLeft className="mr-1 size-5 text-plum" weight="duotone" aria-hidden="true" />
                   Bulk add text
                 </Button>
               </div>
@@ -163,7 +163,7 @@ export const ItemInputBar = memo(function ItemInputBar({
                 <p className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">List actions</p>
                 <div className="grid gap-2">
                   <Button variant="outline" className="justify-start h-11" onClick={() => handleToolAction(onToggleOrganizeMode)}>
-                    <DotsSixVertical className="mr-2 h-4 w-4" />
+                    <DotsSixVertical className="mr-1 size-5 text-primary" weight="duotone" aria-hidden="true" />
                     Organize sections
                   </Button>
                   <Button

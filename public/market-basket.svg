@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 148" fill="none">
+  <defs>
+    <linearGradient id="crust" x1="0" y1="0" x2="1" y2=".3">
+      <stop stop-color="#f3a041"/><stop offset=".55" stop-color="#ffca69"/><stop offset="1" stop-color="#e88b32"/>
+    </linearGradient>
+    <linearGradient id="basket" x2=".8" y2="1">
+      <stop stop-color="#2ca779"/><stop offset="1" stop-color="#087553"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="111" cy="134" rx="85" ry="6" fill="#397359" opacity=".13"/>
+  <path fill="#8bcdaa" opacity=".18" d="M53 121C4 88 49 46 82 29c31-16 74-19 97 17 19 31 7 70-22 77Z"/>
+  <!-- Baguette and a bunch of greens -->
+  <g transform="rotate(-24 81 84)">
+    <rect x="68" y="5" width="28" height="104" rx="14" fill="url(#crust)"/>
+    <path d="m69 32 18-12q-1 10-18 12Zm0 17 19-13q-1 10-19 13Zm0 17 19-13q-1 10-19 13Z" fill="#fff0bd"/>
+  </g>
+  <path fill="#249462" d="M121 81c-38-40-12-75 2-67 12 7 11 25-2 67Z"/>
+  <path fill="#67b946" d="M127 81c-14-26 10-67 25-58s-2 39-25 58Z"/>
+  <path fill="#157555" d="M133 81c1-16 21-48 41-42 16 5-6 35-41 42Z"/>
+  <path d="M127 81c5-22 12-33 20-46m-24 40-5-48m16 52 34-30" stroke="#cbe78d" stroke-width="2" stroke-linecap="round"/>
+  <path fill="#90cb52" d="M68 90C28 83 31 66 40 65c-7-14 7-21 14-11 11-9 18 11 14 36Z"/>
+  <!-- Fruit -->
+  <circle cx="85" cy="71" r="24" fill="#ffb225"/>
+  <path d="M83 48q-7-17-21-14 5 13 21 14Z" fill="#187c52"/>
+  <path d="M69 66q2-7 10-11" stroke="#ffdc82" stroke-width="4" stroke-linecap="round"/>
+  <path fill="#f56342" d="M98 74c0-16 11-25 22-20 12-7 27 4 24 19s-10 23-23 20c-14 3-23-6-23-19Z"/>
+  <path d="M121 55q-6-12-17-9 6 9 17 9Zm0-1q0-8 6-12" stroke="#166649" stroke-width="3" stroke-linecap="round" fill="#166649"/>
+  <path fill="#b7d946" d="M138 86c-1-18 8-33 18-31 8 1 8 11 12 16 7 9 5 16 1 21Z"/>
+  <!-- Slotted market basket -->
+  <path fill="url(#basket)" d="M43 82h135l-9 43a12 12 0 0 1-12 9H64a12 12 0 0 1-12-9Z"/>
+  <path fill="#045e45" d="M44 83h133l-2 10H46Z"/>
+  <rect x="38" y="76" width="145" height="13" rx="6.5" fill="#35b786"/>
+  <path d="M65 103l3 18m15-18 2 18m16-18 1 18m17-18-1 18m19-18-2 18m20-18-3 18" stroke="#a3e9b7" stroke-width="6" stroke-linecap="round"/>
+  <path d="m72 82 36-41q3-4 7 0l35 41" stroke="#094c3b" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#f9da8b"><circle cx="72" cy="82" r="3"/><circle cx="150" cy="82" r="3"/></g>
+  <path fill="#f5a140" d="M25 34q1 10 10 10-9 1-10 11-1-10-10-11 9 0 10-10Zm169 26q1 7 7 8-6 1-7 8-1-7-7-8 6-1 7-8Z"/>
+  <path d="M183 26l5-7m1 14 8-2M24 89l-7-3" stroke="#61b98a" stroke-width="3" stroke-linecap="round"/>
+</svg>

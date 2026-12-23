@@ -67,11 +67,11 @@ export function SmartSuggestions({ items, relationships, onAddItem, onDismiss, s
   if (suggestions.length === 0) return null
 
   return (
-    <section aria-label="Smart suggestions" className="rounded-lg border bg-secondary/50 px-2">
+    <section aria-label="Smart suggestions" className="rounded-lg border border-citrus/25 bg-linear-to-r from-citrus/10 to-card px-2">
       <div className="flex items-center">
-        <Button variant="ghost" className="h-11 flex-1 justify-start px-2 hover:bg-secondary hover:text-foreground"
+        <Button variant="ghost" className="h-11 flex-1 justify-start px-2 text-citrus hover:bg-citrus/10 hover:text-citrus"
           aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-          <Sparkle className="text-primary" weight="fill" aria-hidden="true" />
+          <Sparkle className="text-citrus" weight="fill" aria-hidden="true" />
           Suggestions ({suggestions.length})
           <CaretDown className={expanded ? 'rotate-180' : ''} aria-hidden="true" />
         </Button>
@@ -81,7 +81,7 @@ export function SmartSuggestions({ items, relationships, onAddItem, onDismiss, s
         </Button>
       </div>
       {expanded && suggestions.map(suggestion => (
-        <div key={suggestion.itemName} className="flex items-center justify-between gap-3 border-t py-1.5 pl-2">
+        <div key={suggestion.itemName} className="flex items-center justify-between gap-3 border-t border-citrus/15 py-1.5 pl-2">
           <div className="min-w-0">
             <p className="text-sm font-semibold wrap-anywhere">{suggestion.itemName}</p>
             <p className="text-xs text-muted-foreground truncate">{suggestion.reason}</p>
