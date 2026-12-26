@@ -1,14 +1,11 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, memo, lazy, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, memo, lazy, Suspense, type ComponentProps } from 'react'
 import { useLocalStorage } from '@/hooks/use-local-storage'
 import { usePWAState } from '@/hooks/use-pwa-state'
-import { useGoogleSheetsSync } from '@/hooks/use-google-sheets-sync'
-import type { GroceryItem, ItemRelationship, ShoppingTrip, Section, SavedRecipe, LearnedBrand, StoreCategory } from '@/lib/types'
-import { GroceryLearningAlgorithm } from '@/lib/learning-algorithm'
-import { BrandLearningSystem } from '@/lib/brand-learning'
-import { parseItemWithQuantity, toTitleCase, sanitizeInput, normalizeItemKey } from '@/lib/utils'
-import { expandSections, findSectionsWithNewItems } from '@/lib/section-visibility'
-import { mergeAdditions, prepareAdditions } from '@/lib/list-additions'
-import { prepareItemForMutation } from '@/lib/item-mutations'
+import { usePWAInstall } from '@/hooks/use-pwa-install'
+import { useShoppingList } from '@/hooks/use-shopping-list'
+import { useShoppingVoice } from '@/hooks/use-shopping-voice'
+import type { SavedRecipe } from '@/lib/types'
+import { BulkAddDialog } from '@/components/BulkAddDialog'
 import { GrocerySection } from '@/components/GrocerySection'
 import { StatsCard } from '@/components/StatsCard'
 import { SmartSuggestions } from '@/components/SmartSuggestions'
@@ -26,101 +23,35 @@ const GoogleSheetsSettings = lazy(() => import('@/components/GoogleSheetsSetting
 const DiagnosticsPanel = lazy(() => import('@/components/DiagnosticsPanel').then(m => ({ default: m.DiagnosticsPanel })))
 const InstallBanner = lazy(() => import('@/components/InstallBanner').then(m => ({ default: m.InstallBanner })))
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
-import { Label } from '@/components/ui/label'
-import { categorizeItem } from '@/lib/category-mapper'
 import { Lightbulb, Camera, CheckCircle } from '@phosphor-icons/react'
 import { toast, Toaster } from 'sonner'
 import { motion, AnimatePresence, Reorder, useDragControls, useReducedMotion } from 'framer-motion'
-import { useVoiceInput } from '@/hooks/use-voice-input'
-import { useVoiceCommands } from '@/hooks/use-voice-commands'
-import { usePWAInstall } from '@/hooks/use-pwa-install'
 
-const SectionItem = memo(function SectionItem({ 
-  section, 
-  onToggle, 
-  onDelete, 
-  onEdit, 
-  onAdjustQuantity,
-  onCategoryChange,
-  onRenameSection, 
-  showConfidence, 
-  isCollapsed, 
-  onToggleCollapse,
-  isOrganizeMode,
-  onMove,
-  position,
-  sectionCount,
-  learnedBrands,
-}: {
-  section: Section
-  onToggle: (id: string) => void
-  onDelete: (id: string) => void
-  onEdit: (id: string, name: string) => void
-  onAdjustQuantity: (id: string, delta: -1 | 1) => void
-  onCategoryChange: (id: string, category?: StoreCategory) => void
-  onRenameSection: (sectionId: string, newName: string) => void
-  showConfidence: boolean
-  isCollapsed: boolean
-  onToggleCollapse: (sectionId: string) => void
-  isOrganizeMode: boolean
-  onMove: (index: number, delta: -1 | 1) => void
-  position: number
-  sectionCount: number
-  learnedBrands: LearnedBrand[]
-}) {
+const SectionItem = memo(function SectionItem(props: ComponentProps<typeof GrocerySection>) {
   const controls = useDragControls()
-  
   return (
-    <Reorder.Item
-      key={section.id}
-      value={section}
-      className="list-none"
-      dragListener={false}
-      dragControls={controls}
-    >
-      <GrocerySection
-        section={section}
-        onToggle={onToggle}
-        onDelete={onDelete}
-        onEdit={onEdit}
-        onAdjustQuantity={onAdjustQuantity}
-        onCategoryChange={onCategoryChange}
-        onRenameSection={onRenameSection}
-        showConfidence={showConfidence}
-        isCollapsed={isCollapsed}
-        onToggleCollapse={onToggleCollapse}
-        dragControls={controls}
-        onMove={onMove}
-        position={position}
-        sectionCount={sectionCount}
-        isOrganizeMode={isOrganizeMode}
-        learnedBrands={learnedBrands}
-      />
+    <Reorder.Item value={props.section} className="list-none" dragListener={false} dragControls={controls}>
+      <GrocerySection {...props} dragControls={controls} />
     </Reorder.Item>
   )
 })
 
 function App() {
   const shouldReduceMotion = useReducedMotion()
-  const [items, setItems] = useLocalStorage<GroceryItem[]>('grocery-items', [])
-  const [relationships, setRelationships] = useLocalStorage<ItemRelationship[]>('item-relationships', [])
-  const [trips, setTrips] = useLocalStorage<ShoppingTrip[]>('shopping-trips', [])
-  const [sectionCustomNames, setSectionCustomNames] = useLocalStorage<Record<string, string>>('section-custom-names', {})
-  const [sectionOrder, setSectionOrder] = useLocalStorage<string[]>('section-order', [])
-  const [collapsedSections, setCollapsedSections] = useLocalStorage<Record<string, boolean>>('collapsed-sections', {})
+  const list = useShoppingList()
+  const { items, relationships, trips, learnedBrands, layout, googleSheetsSync,
+    addEntries, addItem, clearCompleted, clearAll, progress, unresolvedItems,
+    showClearConfirm, setShowClearConfirm, suggestionsDismissed, setSuggestionsDismissed } = list
+  const { sections, visibleSections, isOrganizeMode, filteredSection, setFilteredSection } = layout
+  const { syncState } = googleSheetsSync
   const [favorites, setFavorites] = useLocalStorage<SavedRecipe[]>('recipe-favorites', [])
-  const [learnedBrands, setLearnedBrands] = useLocalStorage<LearnedBrand[]>('learned-brands', [])
-  const [itemCategoryHints, setItemCategoryHints] = useLocalStorage<Record<string, StoreCategory>>('item-category-hints', {})
-  
-  const [newItemName, setNewItemName] = useState('')
   const [isScanOpen, setIsScanOpen] = useState(false)
   const [isBulkTextOpen, setIsBulkTextOpen] = useState(false)
-  const [bulkAddText, setBulkAddText] = useState('')
-  const [isRecipeOpen, setIsRecipeOpen] = useState(false)
+  // Mount the recipe editor on first use. Keep a dismissed draft until it
+  // is submitted, as the user may return to paste additional ingredients.
+  const [isRecipeOpen, setIsRecipeOpen] = useState<boolean>()
   const [isFavoritesOpen, setIsFavoritesOpen] = useState(false)
   const [isBrandTrainingOpen, setIsBrandTrainingOpen] = useState(false)
   const [showLearningTip, setShowLearningTip] = useState(false)
@@ -128,13 +59,8 @@ function App() {
   const [isSyncOpen, setIsSyncOpen] = useState(false)
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false)
   const pwaInstall = usePWAInstall()
-  const [sections, setSections] = useState<Section[]>([])
-  const [isOrganizeMode, setIsOrganizeMode] = useState(false)
-  const [filteredSection, setFilteredSection] = useState<string | null>(null)
   const [showSuggestions, setShowSuggestions] = useLocalStorage<boolean>('show-suggestions', true)
-  const [suggestionsDismissed, setSuggestionsDismissed] = useState(false)
   const [showConfidenceIndicators, setShowConfidenceIndicators] = useLocalStorage<boolean>('show-confidence-indicators', true)
-  const [showClearConfirm, setShowClearConfirm] = useState(false)
   const [showLearningProgressNearSearch, setShowLearningProgressNearSearch] = useState(false)
   const [isSearchSectionVisible, setIsSearchSectionVisible] = useState(true)
   const searchSectionRef = useRef<HTMLDivElement | null>(null)
@@ -142,92 +68,11 @@ function App() {
   const composerRef = useRef<HTMLDivElement | null>(null)
   const { isOnline, serviceWorkerReady, pwaStatusLabel } = usePWAState()
 
-  const safeItems = useMemo(() => (items ?? []).filter(item => !item.isTombstone), [items])
-  const safeRelationships = useMemo(() => relationships ?? [], [relationships])
-  const safeTrips = useMemo(() => trips ?? [], [trips])
-  const safeCustomNames = useMemo(() => sectionCustomNames ?? {}, [sectionCustomNames])
-  // Older builds saved the first section automatically. A single section
-  // cannot have been reordered, so ignore that legacy preference.
-  const safeSectionOrder = useMemo(() => sectionOrder && sectionOrder.length > 1 ? sectionOrder : [], [sectionOrder])
-  const safeLearnedBrands = useMemo(() => learnedBrands ?? [], [learnedBrands])
-  const safeItemCategoryHints = useMemo(() => itemCategoryHints ?? {}, [itemCategoryHints])
-
-  // Google Sheets sync - needs raw items with tombstones for proper deletion sync
-  const googleSheetsSync = useGoogleSheetsSync({
-    localItems: items ?? [],
-    onItemsChange: setItems,
-    autoSync: true, // Periodic pull/push while the tab is visible (see hook for visibility gating)
-    syncInterval: 60000,
-  })
-
-  const { syncState } = googleSheetsSync
-  
-  const algorithm = useMemo(() => {
-    return new GroceryLearningAlgorithm(safeRelationships, safeTrips)
-  }, [safeRelationships, safeTrips])
-
-  const brandLearning = useMemo(() => {
-    return new BrandLearningSystem(safeLearnedBrands)
-  }, [safeLearnedBrands])
-
-  // The user's exact-name correction beats everything; categorizeItem then
-  // applies learned brands, modifiers, brands and keywords in that order.
-  const inferCategory = (name: string): StoreCategory =>
-    safeItemCategoryHints[normalizeItemKey(name)] ?? categorizeItem(name, safeLearnedBrands)
-
-  useEffect(() => {
-    const organizeSections = async () => {
-      const organized = await algorithm.organizeList(safeItems, safeLearnedBrands, safeItemCategoryHints)
-      const sectionsWithCustomNames = organized.map(section => ({
-        ...section,
-        customName: safeCustomNames[section.id]
-      }))
-      
-      if (safeSectionOrder.length > 0) {
-        const orderedSections = [...sectionsWithCustomNames].sort((a, b) => {
-          const aIndex = safeSectionOrder.indexOf(a.id)
-          const bIndex = safeSectionOrder.indexOf(b.id)
-          if (aIndex === -1 && bIndex === -1) return 0
-          if (aIndex === -1) return 1
-          if (bIndex === -1) return -1
-          return aIndex - bIndex
-        })
-        setSections(orderedSections)
-      } else {
-        setSections(sectionsWithCustomNames)
-      }
-
-      sectionsWithCustomNames.forEach(section => {
-        const sectionCategory = section.id.startsWith('learned-section-') 
-          ? 'other' 
-          : section.id
-        
-        if (sectionCategory !== 'other') {
-          brandLearning.learnFromPattern(section.items, sectionCategory as any)
-        }
-      })
-      
-    }
-    
-    organizeSections()
-  }, [algorithm, safeItems, safeLearnedBrands, safeItemCategoryHints, safeCustomNames, safeSectionOrder, brandLearning])
-
-  // Auto-collapse outlives the items that caused it: the flag is stored per
-  // section id, so a section that shut when its last item was checked stays shut
-  // after the list is cleared, and the next item added to it lands in a collapsed
-  // section and looks like it was never added.
-  //
-  // Baseline = the item ids already on the list at mount, so a fresh load leaves
-  // the persisted layout alone while anything added afterwards re-opens its
-  // section.
-  const seenSectionItemIdsRef = useRef<Set<string> | null>(null)
-  useEffect(() => {
-    if (!seenSectionItemIdsRef.current) {
-      seenSectionItemIdsRef.current = new Set(safeItems.map(item => item.id))
-    }
-    // Mount-only; later list changes are handled by the sections effect below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  const { isListening, isSupported, toggleListening } = useShoppingVoice(
+    list,
+    () => setShowStats(true),
+    () => setIsFavoritesOpen(true)
+  )
 
   useEffect(() => {
     // A "Pair a device" return mints a code and drops the user back on the list.
@@ -236,45 +81,10 @@ function App() {
     if (googleSheetsSync.pairingCode) setIsSyncOpen(true)
   }, [googleSheetsSync.pairingCode])
 
-  useEffect(() => {
-    // The organizer runs asynchronously, so sections stay empty for a moment
-    // after load — nothing to compare against until they exist.
-    if (sections.length === 0) return
-
-    const previouslySeenItemIds = seenSectionItemIdsRef.current ?? new Set<string>()
-    seenSectionItemIdsRef.current = new Set(
-      sections.flatMap(section => section.items.map(item => item.id))
-    )
-
-    const sectionsWithNewItems = findSectionsWithNewItems(sections, previouslySeenItemIds)
-    if (sectionsWithNewItems.length === 0) return
-
-    const expanded = expandSections(
-      collapsedSections,
-      sectionsWithNewItems.map(section => section.id)
-    )
-    if (expanded) setCollapsedSections(expanded)
-  }, [sections, collapsedSections, setCollapsedSections])
-  
-  const progress = useMemo(() => {
-    if (safeItems.length === 0) return 0
-    const checkedCount = safeItems.filter(item => item.checked).length
-    return Math.round((checkedCount / safeItems.length) * 100)
-  }, [safeItems])
-
-  const unresolvedItems = useMemo(() => safeItems.filter(item => !item.checked).length, [safeItems])
-
-  const hasLearningData = safeTrips.length >= 1
-  const shopping = unresolvedItems < safeItems.length
-  const hasSufficientDataForSuggestions = safeRelationships.length >= 3 && safeItems.length > 0
-  const tripComplete = safeItems.length > 0 && unresolvedItems === 0
-  useEffect(() => {
-    if (!safeItems.length) {
-      setIsOrganizeMode(false)
-      setFilteredSection(null)
-      setSuggestionsDismissed(false)
-    }
-  }, [safeItems.length])
+  const hasLearningData = trips.length >= 1
+  const shopping = unresolvedItems < items.length
+  const hasSufficientDataForSuggestions = relationships.length >= 3 && items.length > 0
+  const tripComplete = items.length > 0 && unresolvedItems === 0
 
   useEffect(() => {
     const target = searchSectionRef.current
@@ -334,291 +144,6 @@ function App() {
     }
   }, [showStats])
 
-  useEffect(() => {
-    const checkedItems = safeItems.filter(item => item.checked)
-    if (checkedItems.length >= 2) {
-      const lastChecked = Math.max(...checkedItems.map(item => item.checkedAt || 0))
-      const timeSinceLastCheck = Date.now() - lastChecked
-      
-      if (timeSinceLastCheck > 300000 && checkedItems.length === safeItems.length) {
-        saveCompletedTrip()
-      }
-    }
-  }, [safeItems])
-
-  const addEntries = (entries: SavedRecipe['ingredients']) => {
-    const userId = googleSheetsSync.userEmail || 'local'
-    const additions = prepareAdditions(entries, userId, inferCategory)
-    if (!additions.length) return false
-    setItems(current => mergeAdditions(current ?? [], additions, userId))
-    setFilteredSection(null)
-    return true
-  }
-
-  const addItem = (name: string) => addEntries([parseItemWithQuantity(sanitizeInput(name))])
-
-  const handleAddItem = () => {
-    if (newItemName.trim() && addItem(newItemName)) setNewItemName('')
-  }
-
-  const collapseSectionIfComplete = (sectionId: string | undefined, sectionItemIds: Set<string>, nextItems: GroceryItem[]) => {
-    if (!sectionId || sectionItemIds.size === 0) return
-
-    const sectionItems = nextItems.filter(item => sectionItemIds.has(item.id))
-    const isSectionComplete =
-      sectionItems.length === sectionItemIds.size && sectionItems.every(item => item.checked)
-
-    if (isSectionComplete) {
-      setCollapsedSections(current => ({
-        ...(current ?? {}),
-        [sectionId]: true
-      }))
-    }
-  }
-
-  const toggleItem = useCallback((id: string) => {
-    const containingSection = sections.find(section => section.items.some(item => item.id === id))
-    const sectionItemIds = new Set(containingSection?.items.map(item => item.id) ?? [])
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    setItems(currentItems =>
-      {
-        const baseItems = currentItems ?? []
-        const targetItem = baseItems.find(item => item.id === id)
-        const toggledToChecked = Boolean(targetItem && !targetItem.checked)
-        const now = Date.now()
-        const nextItems = baseItems.map(item =>
-          item.id === id
-            ? prepareItemForMutation(item, userId, {
-                checked: !item.checked,
-                checkedAt: !item.checked ? now : undefined,
-              })
-            : item
-        )
-
-        if (toggledToChecked) {
-          collapseSectionIfComplete(containingSection?.id, sectionItemIds, nextItems)
-        }
-
-        return nextItems
-      }
-    )
-  }, [sections, collapseSectionIfComplete, setItems, googleSheetsSync.userEmail])
-
-  const deleteItem = useCallback((id: string) => {
-    const deleted = safeItems.find(item => item.id === id)
-    // Recorded as a deletion for sync (in the Deletions tab), not just filtered out.
-    googleSheetsSync.createDeletionTombstone(id);
-    if (deleted) {
-      toast(`Removed ${deleted.name}`, {
-        action: { label: 'Undo', onClick: () => googleSheetsSync.restoreItems([deleted]) },
-      })
-    }
-  }, [safeItems, googleSheetsSync.createDeletionTombstone, googleSheetsSync.restoreItems])
-
-  const editItem = useCallback((id: string, newName: string) => {
-    const safeName = sanitizeInput(newName)
-    if (!safeName) return
-    const userId = googleSheetsSync.userEmail || 'local'
-    setItems(currentItems =>
-      (currentItems ?? []).map(item =>
-        item.id === id
-          ? prepareItemForMutation(item, userId, { name: toTitleCase(safeName) })
-          : item
-      )
-    )
-  }, [setItems, googleSheetsSync.userEmail])
-
-  const handleAdjustQuantity = useCallback((id: string, delta: -1 | 1) => {
-    const userId = googleSheetsSync.userEmail || 'local'
-    setItems(currentItems =>
-      (currentItems ?? []).map(item =>
-        item.id === id
-          ? prepareItemForMutation(item, userId, { quantity: Math.max(1, (item.quantity ?? 1) + delta) })
-          : item
-      )
-    )
-  }, [setItems, googleSheetsSync.userEmail])
-
-  const handleCategoryChange = useCallback((id: string, category?: StoreCategory) => {
-    const currentItem = safeItems.find(item => item.id === id)
-    const oldCategory = currentItem?.category
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    setItems(currentItems =>
-      (currentItems ?? []).map(item =>
-        item.id === id
-          ? prepareItemForMutation(item, userId, {
-              ...(category ? { category } : { category: undefined }),
-            })
-          : item
-      )
-    )
-
-    if (currentItem) {
-      const destination = category ?? categorizeItem(currentItem.name, safeLearnedBrands)
-      setCollapsedSections(current => expandSections(current, [destination]) ?? current ?? {})
-      setFilteredSection(null)
-      const itemKey = normalizeItemKey(currentItem.name)
-      setItemCategoryHints(currentHints => {
-        const nextHints = { ...(currentHints ?? {}) }
-        if (category) {
-          nextHints[itemKey] = category
-        } else {
-          delete nextHints[itemKey]
-        }
-        return nextHints
-      })
-
-      // Learn from manual correction - this creates a high-confidence brand association
-      if (category && category !== oldCategory) {
-        brandLearning.learnManualCorrection(currentItem.name, category, oldCategory as StoreCategory | undefined)
-        setLearnedBrands([...brandLearning.exportData()])
-      }
-    }
-
-  }, [safeItems, setItems, setItemCategoryHints, setLearnedBrands, brandLearning, googleSheetsSync.userEmail, safeLearnedBrands, setCollapsedSections])
-
-  // A purchased row and a new request can have the same name.
-  const findVoiceItem = (query: string, checked = false) => {
-    const matches = safeItems.filter(item =>
-      item.name.toLowerCase().includes(query) || query.includes(item.name.toLowerCase())
-    )
-    const exact = matches.filter(item => item.name.toLowerCase() === query)
-    const candidates = exact.length ? exact : matches
-    return candidates.find(item => item.checked === checked) ?? candidates[0]
-  }
-
-  const handleIncreaseQuantity = (itemName: string, amount: number) => {
-    const normalizedQuery = itemName.toLowerCase().trim()
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    const matchingItem = findVoiceItem(normalizedQuery)
-
-    if (matchingItem) {
-      const newQuantity = (matchingItem.quantity ?? 1) + amount
-      setItems(currentItems =>
-        (currentItems ?? []).map(item =>
-          item.id === matchingItem.id
-            ? prepareItemForMutation(item, userId, { quantity: newQuantity })
-            : item
-        )
-      )
-    } else {
-      toast.error(`Item "${itemName}" not found`)
-    }
-  }
-
-  const handleDecreaseQuantity = (itemName: string, amount: number) => {
-    const normalizedQuery = itemName.toLowerCase().trim()
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    const matchingItem = findVoiceItem(normalizedQuery)
-
-    if (matchingItem) {
-      const currentQty = matchingItem.quantity ?? 1
-      const newQuantity = Math.max(1, currentQty - amount)
-
-      setItems(currentItems =>
-        (currentItems ?? []).map(item =>
-          item.id === matchingItem.id
-            ? prepareItemForMutation(item, userId, { quantity: newQuantity })
-            : item
-        )
-      )
-
-    } else {
-      toast.error(`Item "${itemName}" not found`)
-    }
-  }
-
-  const handleSetQuantity = (itemName: string, amount: number) => {
-    const normalizedQuery = itemName.toLowerCase().trim()
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    const matchingItem = findVoiceItem(normalizedQuery)
-
-    if (matchingItem) {
-      setItems(currentItems =>
-        (currentItems ?? []).map(item =>
-          item.id === matchingItem.id
-            ? prepareItemForMutation(item, userId, { quantity: amount })
-            : item
-        )
-      )
-    } else {
-      toast.error(`Item "${itemName}" not found`)
-    }
-  }
-
-  const parseBulkLine = (text: string): { name: string; quantity: number } => {
-    const cleaned = text
-      .trim()
-      .replace(/^(?:[-*+•]\s+|\d+[.)]\s+)/, '')
-      .trim()
-
-    if (!cleaned) {
-      return { name: '', quantity: 1 }
-    }
-
-    const patterns = [
-      /^(\d+)\s*x\s+(.+)$/i,
-      /^(.+?)\s+x\s*(\d+)$/i,
-      /^(\d+)\s+(?:boxes?|bags?|cans?|bottles?|jars?|packages?|packs?|containers?|items?)\s+(?:of\s+)?(.+)$/i,
-      /^(\d+)\s+(.+)$/,
-    ]
-
-    for (const pattern of patterns) {
-      const match = cleaned.match(pattern)
-      if (!match) continue
-
-      if (pattern.source.startsWith('^(\\d+)')) {
-        return { name: match[2].trim(), quantity: parseInt(match[1], 10) }
-      }
-
-      return { name: match[1].trim(), quantity: parseInt(match[2], 10) }
-    }
-
-    return { name: cleaned, quantity: 1 }
-  }
-
-  const handleBulkAddSubmit = () => {
-    const rawItems = bulkAddText
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.length > 0)
-
-    if (rawItems.length === 0) {
-      toast.error('No items to add')
-      return
-    }
-
-    const consolidatedItems = rawItems
-      .map(parseBulkLine)
-      .filter(item => item.name.length > 0)
-      .reduce((acc, item) => {
-        const existing = acc.find(i => i.name.toLowerCase() === item.name.toLowerCase())
-        if (existing) {
-          existing.quantity += item.quantity
-        } else {
-          acc.push({ ...item })
-        }
-        return acc
-      }, [] as Array<{ name: string; quantity: number }>)
-
-    if (consolidatedItems.length === 0) {
-      toast.error('No valid items to add')
-      return
-    }
-
-    if (!addEntries(consolidatedItems)) {
-      toast.error('Enter an item with a positive quantity.')
-      return
-    }
-    setBulkAddText('')
-    setIsBulkTextOpen(false)
-  }
-
   const handleRecipeItems = (
     ingredients: Array<{ name: string; quantity: number; unit?: string }>,
     saveOptions?: { save: boolean; name: string; url?: string; servings: number }
@@ -657,245 +182,6 @@ function App() {
       (currentFavorites ?? []).filter(fav => fav.id !== id)
     )
   }
-
-  const handleAddBrand = (brand: string, category: StoreCategory) => {
-    brandLearning.addManualBrand(brand, category)
-    const brandData = brandLearning.exportData()
-    setLearnedBrands(brandData)
-  }
-
-  const handleUpdateBrand = (brand: string, category: StoreCategory) => {
-    brandLearning.updateBrandCategory(brand, category)
-    const brandData = brandLearning.exportData()
-    setLearnedBrands(brandData)
-  }
-
-  const handleDeleteBrand = (brand: string): boolean => {
-    const removed = brandLearning.deleteBrand(brand)
-    const brandData = brandLearning.exportData()
-    setLearnedBrands(brandData)
-    return removed
-  }
-
-  const clearCompleted = () => {
-    const completedItems = safeItems.filter(item => item.checked)
-    
-    if (completedItems.length === 0) {
-      toast.error('No completed items to clear')
-      return
-    }
-
-    const recorded = completedItems.filter(item => item.checkedAt).length >= 2
-    if (recorded) {
-      saveCompletedTrip()
-      setLearnedBrands(brandLearning.exportData())
-    }
-
-    googleSheetsSync.deleteItemsPermanently(completedItems.map(item => item.id))
-    const count = completedItems.length
-    const cleared = `Cleared ${count} ${count === 1 ? 'item' : 'items'}`
-    toast(recorded ? `Trip saved · ${cleared}` : cleared, {
-      action: { label: 'Restore items', onClick: () => googleSheetsSync.restoreItems(completedItems) },
-    })
-    setSuggestionsDismissed(false)
-    setFilteredSection(null)
-  }
-
-  const saveCompletedTrip = () => {
-    algorithm.recordCheckoff(safeItems)
-    const data = algorithm.exportData()
-    setRelationships(data.relationships)
-    setTrips([...data.trips])
-  }
-
-  const clearAll = () => {
-    if (safeItems.length === 0) return
-    setShowClearConfirm(true)
-  }
-
-  const clearLearningData = () => {
-    setRelationships([])
-    setTrips([])
-    setLearnedBrands([])
-    toast.success('Learning data cleared')
-  }
-
-  const handleConfirmClear = () => {
-    const cleared = safeItems
-    googleSheetsSync.deleteItemsPermanently(cleared.map(item => item.id));
-    setShowClearConfirm(false)
-    toast(`Cleared ${cleared.length} items`, {
-      action: { label: 'Undo', onClick: () => googleSheetsSync.restoreItems(cleared) },
-    })
-  }
-
-  const reorganizeList = () => {
-    setSectionOrder([])
-    toast.success(safeTrips.length >= 2 ? 'Using learned order' : 'Using automatic order')
-  }
-
-  const handleRenameSection = (sectionId: string, newName: string) => {
-    setSectionCustomNames(currentNames => ({
-      ...(currentNames ?? {}),
-      [sectionId]: newName
-    }))
-  }
-
-  const handleReorderSections = (newSections: Section[]) => {
-    setSections(newSections)
-    setSectionOrder(newSections.map(s => s.id))
-  }
-
-  const moveSection = (index: number, delta: -1 | 1) => {
-    const next = [...sections]
-    const target = index + delta
-    if (target < 0 || target >= next.length) return
-    const [moved] = next.splice(index, 1)
-    next.splice(target, 0, moved)
-    handleReorderSections(next)
-    toast(`${moved.customName || moved.name} moved to position ${target + 1} of ${next.length}`)
-  }
-
-  const handleToggleCollapse = (sectionId: string) => {
-    setCollapsedSections(current => ({
-      ...(current ?? {}),
-      [sectionId]: !(current?.[sectionId] ?? false)
-    }))
-  }
-
-  const handleShowSection = (sectionName: string) => {
-    const normalizedQuery = sectionName.toLowerCase().trim()
-    
-    const matchingSection = sections.find(section => {
-      const sectionDisplayName = (section.customName || section.name).toLowerCase()
-      return sectionDisplayName.includes(normalizedQuery) || normalizedQuery.includes(sectionDisplayName)
-    })
-
-    if (matchingSection) {
-      setFilteredSection(matchingSection.id)
-    } else {
-      toast.error(`Section "${sectionName}" not found`)
-    }
-  }
-
-  const handleCheckItemByName = (itemName: string) => {
-    const normalizedQuery = itemName.toLowerCase().trim()
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    const matchingItem = findVoiceItem(normalizedQuery)
-
-    if (matchingItem) {
-      if (matchingItem.checked) {
-        toast.info(`${matchingItem.name} is already checked`)
-      } else {
-        const containingSection = sections.find(section => section.items.some(item => item.id === matchingItem.id))
-        const sectionItemIds = new Set(containingSection?.items.map(item => item.id) ?? [])
-
-        setItems(currentItems =>
-          {
-            const nextItems = (currentItems ?? []).map(item =>
-              item.id === matchingItem.id
-                ? prepareItemForMutation(item, userId, { checked: true, checkedAt: Date.now() })
-                : item
-            )
-
-            collapseSectionIfComplete(containingSection?.id, sectionItemIds, nextItems)
-            return nextItems
-          }
-        )
-      }
-    } else {
-      toast.error(`Item "${itemName}" not found`)
-    }
-  }
-
-  const handleUncheckItemByName = (itemName: string) => {
-    const normalizedQuery = itemName.toLowerCase().trim()
-    const userId = googleSheetsSync.userEmail || 'local'
-
-    const matchingItem = findVoiceItem(normalizedQuery, true)
-
-    if (matchingItem) {
-      if (!matchingItem.checked) {
-        toast.info(`${matchingItem.name} is not checked`)
-      } else {
-        setItems(currentItems =>
-          (currentItems ?? []).map(item =>
-            item.id === matchingItem.id
-              ? prepareItemForMutation(item, userId, { checked: false, checkedAt: undefined })
-              : item
-          )
-        )
-      }
-    } else {
-      toast.error(`Item "${itemName}" not found`)
-    }
-  }
-
-  const { handleTranscript } = useVoiceCommands({
-    onCommand: (command) => {
-      switch (command.type) {
-        case 'add_item':
-          addItem(command.text)
-          break
-        case 'check_item':
-          handleCheckItemByName(command.itemName)
-          break
-        case 'uncheck_item':
-          handleUncheckItemByName(command.itemName)
-          break
-        case 'increase_quantity':
-          handleIncreaseQuantity(command.itemName, command.amount)
-          break
-        case 'decrease_quantity':
-          handleDecreaseQuantity(command.itemName, command.amount)
-          break
-        case 'set_quantity':
-          handleSetQuantity(command.itemName, command.amount)
-          break
-        case 'clear_completed':
-          clearCompleted()
-          break
-        case 'clear_all':
-          clearAll()
-          break
-        case 'show_section':
-          handleShowSection(command.section)
-          break
-        case 'show_all':
-          setFilteredSection(null)
-          break
-        case 'reorganize':
-          reorganizeList()
-          break
-        case 'show_stats':
-          setShowStats(true)
-          break
-        case 'show_favorites':
-          setIsFavoritesOpen(true)
-          break
-        default:
-          break
-      }
-    }
-  })
-  
-  const { isListening, isSupported, toggleListening } = useVoiceInput({
-    continuous: true,
-    onResult: (transcript) => {
-      if (transcript.trim()) {
-        handleTranscript(transcript.trim())
-      }
-    },
-    onError: (error) => {
-      toast.error(error)
-    }
-  })
-
-  const visibleSections = useMemo(() => {
-    if (isOrganizeMode || !filteredSection) return sections
-    return sections.filter(section => section.id === filteredSection)
-  }, [sections, filteredSection, isOrganizeMode])
 
   const shellTransition = shouldReduceMotion
     ? { duration: 0 }
@@ -945,10 +231,10 @@ function App() {
             pwaStatusLabel={pwaStatusLabel}
             onSettingsClick={() => setIsDiagnosticsOpen(true)}
             pwaInstall={pwaInstall}
-            totalItems={safeItems.length}
+            totalItems={items.length}
             unresolvedItems={unresolvedItems}
             progress={progress}
-            canToggleLearningProgress={safeTrips.length > 0}
+            canToggleLearningProgress={trips.length > 0}
             learningProgressVisible={showLearningProgressNearSearch}
             onToggleLearningProgress={() => {
               if (!isSearchSectionVisible) {
@@ -984,9 +270,7 @@ function App() {
           transition={shellTransition}
         >
           <ItemInputBar
-            newItemName={newItemName}
-            onNewItemNameChange={setNewItemName}
-            onAddItem={handleAddItem}
+            onAddItem={addItem}
             isListening={isListening}
             isSupported={isSupported}
             onVoiceToggle={toggleListening}
@@ -994,16 +278,13 @@ function App() {
             onScanClick={() => setIsScanOpen(true)}
             onBulkAddClick={() => setIsBulkTextOpen(true)}
             onClearCompleted={clearCompleted}
-            onReorganize={reorganizeList}
-            hasManualOrder={safeSectionOrder.length > 0}
-            hasLearnedOrder={safeTrips.length >= 2}
+            onReorganize={layout.reorganizeList}
+            hasManualOrder={layout.hasManualOrder}
+            hasLearnedOrder={layout.hasLearnedOrder}
             onClearAll={clearAll}
-            onToggleOrganizeMode={() => {
-              setFilteredSection(null)
-              setIsOrganizeMode(current => !current)
-            }}
+            onToggleOrganizeMode={layout.toggleOrganizeMode}
             hasCheckedItems={shopping}
-            hasItems={safeItems.length > 0}
+            hasItems={items.length > 0}
             isOrganizeMode={isOrganizeMode}
           />
         </motion.div>
@@ -1024,10 +305,7 @@ function App() {
               transition={feedbackTransition}
               className="pt-1"
             >
-              <StatsCard
-                tripCount={safeTrips.length}
-                itemsLearned={safeRelationships.length}
-              />
+              <StatsCard tripCount={trips.length} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -1065,7 +343,7 @@ function App() {
 
       <div id="shopping-list" tabIndex={-1} className="px-3 sm:px-5 pb-4 focus-visible:outline-2 focus-visible:outline-ring">
         <AnimatePresence mode="wait" initial={false}>
-          {safeItems.length === 0 ? (
+          {items.length === 0 ? (
             <motion.div
               key="empty-state"
               initial={shouldReduceMotion ? false : { opacity: 0, y: 18, scale: 0.985, filter: 'blur(12px)' }}
@@ -1103,7 +381,7 @@ function App() {
                   <div className="flex-1 min-w-40">
                     <h2 className="flex items-center gap-2 font-bold"><CheckCircle weight="fill" className="text-primary" aria-hidden="true" /> All picked up</h2>
                     <p className="text-sm text-muted-foreground">
-                      {safeItems.filter(item => item.checkedAt).length >= 2
+                      {items.filter(item => item.checkedAt).length >= 2
                         ? 'Save your pickup order and clear the list.'
                         : 'Clear the list. Route learning needs at least two pickups.'}
                     </p>
@@ -1114,8 +392,8 @@ function App() {
               {!isOrganizeMode && !tripComplete && hasSufficientDataForSuggestions && showSuggestions && !suggestionsDismissed && (
                 <SmartSuggestions
                   key={shopping ? 'shopping' : 'planning'}
-                  items={safeItems}
-                  relationships={safeRelationships}
+                  items={items}
+                  relationships={relationships}
                   onAddItem={addItem}
                   onDismiss={() => setSuggestionsDismissed(true)}
                   shopping={shopping}
@@ -1125,7 +403,7 @@ function App() {
               <Reorder.Group
                 axis="y"
                 values={visibleSections}
-                onReorder={handleReorderSections}
+                onReorder={layout.reorderSections}
                 className="space-y-2"
               >
                 {visibleSections.map((section, index) => (
@@ -1134,18 +412,18 @@ function App() {
                     section={section}
                     position={index}
                     sectionCount={visibleSections.length}
-                    onMove={moveSection}
-                    onToggle={toggleItem}
-                    onDelete={deleteItem}
-                    onEdit={editItem}
-                    onAdjustQuantity={handleAdjustQuantity}
-                    onCategoryChange={handleCategoryChange}
-                    onRenameSection={handleRenameSection}
+                    onMove={layout.moveSection}
+                    onToggle={list.toggleItem}
+                    onDelete={list.deleteItem}
+                    onEdit={list.editItem}
+                    onAdjustQuantity={list.adjustQuantity}
+                    onCategoryChange={list.changeCategory}
+                    onRenameSection={layout.renameSection}
                     showConfidence={hasLearningData && (showConfidenceIndicators ?? true)}
-                    isCollapsed={collapsedSections?.[section.id] ?? false}
-                    onToggleCollapse={handleToggleCollapse}
+                    isCollapsed={layout.collapsedSections?.[section.id] ?? false}
+                    onToggleCollapse={layout.toggleCollapse}
                     isOrganizeMode={isOrganizeMode}
-                    learnedBrands={safeLearnedBrands}
+                    learnedBrands={learnedBrands}
                   />
                 ))}
               </Reorder.Group>
@@ -1156,62 +434,73 @@ function App() {
       </main>
 
       <Suspense fallback={null}>
-        <UnifiedScanDialog
-          open={isScanOpen}
-          onClose={() => setIsScanOpen(false)}
-          onProductScanned={addItem}
-          onItemsExtracted={addEntries}
-          learnedBrands={safeLearnedBrands}
-        />
+        {isScanOpen && (
+          <UnifiedScanDialog
+            open
+            onClose={() => setIsScanOpen(false)}
+            onProductScanned={addItem}
+            onItemsExtracted={addEntries}
+          />
+        )}
 
-        <RecipeDialog
-          open={isRecipeOpen}
-          onClose={() => setIsRecipeOpen(false)}
-          onRecipeParsed={handleRecipeItems}
-        />
+        {isRecipeOpen !== undefined && (
+          <RecipeDialog
+            open={isRecipeOpen}
+            onClose={() => setIsRecipeOpen(false)}
+            onRecipeParsed={handleRecipeItems}
+          />
+        )}
 
-        <FavoritesDialog
-          open={isFavoritesOpen}
-          onClose={() => setIsFavoritesOpen(false)}
-          favorites={favorites ?? []}
-          onSelectFavorite={handleSelectFavorite}
-          onDeleteFavorite={handleDeleteFavorite}
-        />
+        {isFavoritesOpen && (
+          <FavoritesDialog
+            open
+            onClose={() => setIsFavoritesOpen(false)}
+            favorites={favorites ?? []}
+            onSelectFavorite={handleSelectFavorite}
+            onDeleteFavorite={handleDeleteFavorite}
+          />
+        )}
 
-        <BrandTrainingDialog
-          open={isBrandTrainingOpen}
-          onClose={() => setIsBrandTrainingOpen(false)}
-          learnedBrands={learnedBrands ?? []}
-          onAddBrand={handleAddBrand}
-          onDeleteBrand={handleDeleteBrand}
-          onUpdateBrand={handleUpdateBrand}
-        />
+        {isBrandTrainingOpen && (
+          <BrandTrainingDialog
+            open
+            onClose={() => setIsBrandTrainingOpen(false)}
+            learnedBrands={learnedBrands}
+            onAddBrand={list.addBrand}
+            onDeleteBrand={list.deleteBrand}
+            onUpdateBrand={list.updateBrand}
+          />
+        )}
 
-        <LearningTipDialog
-          open={showLearningTip}
-          onClose={() => setShowLearningTip(false)}
-        />
+        {showLearningTip && (
+          <LearningTipDialog
+            open
+            onClose={() => setShowLearningTip(false)}
+          />
+        )}
 
-        <DiagnosticsPanel
-          open={isDiagnosticsOpen}
-          onClose={() => setIsDiagnosticsOpen(false)}
-          showSuggestions={showSuggestions ?? true}
-          onToggleSuggestions={value => {
-            setSuggestionsDismissed(false)
-            setShowSuggestions(value)
-          }}
-          showConfidenceIndicators={showConfidenceIndicators ?? true}
-          onToggleConfidenceIndicators={setShowConfidenceIndicators}
-          hasLearningData={safeTrips.length > 0 || safeRelationships.length > 0 || safeLearnedBrands.length > 0}
-          onClearLearningData={clearLearningData}
-          favoriteCount={(favorites ?? []).length}
-          onOpenFavorites={() => setIsFavoritesOpen(true)}
-          learnedBrandCount={(learnedBrands ?? []).length}
-          onOpenBrandTraining={() => setIsBrandTrainingOpen(true)}
-          onOpenStats={() => setShowStats(true)}
-          onOpenLearningTip={() => setShowLearningTip(true)}
-          onOpenSync={() => setIsSyncOpen(true)}
-        />
+        {isDiagnosticsOpen && (
+          <DiagnosticsPanel
+            open
+            onClose={() => setIsDiagnosticsOpen(false)}
+            showSuggestions={showSuggestions ?? true}
+            onToggleSuggestions={value => {
+              setSuggestionsDismissed(false)
+              setShowSuggestions(value)
+            }}
+            showConfidenceIndicators={showConfidenceIndicators ?? true}
+            onToggleConfidenceIndicators={setShowConfidenceIndicators}
+            hasLearningData={trips.length > 0 || relationships.length > 0 || learnedBrands.length > 0}
+            onClearLearningData={list.clearLearningData}
+            favoriteCount={(favorites ?? []).length}
+            onOpenFavorites={() => setIsFavoritesOpen(true)}
+            learnedBrandCount={learnedBrands.length}
+            onOpenBrandTraining={() => setIsBrandTrainingOpen(true)}
+            onOpenStats={() => setShowStats(true)}
+            onOpenLearningTip={() => setShowLearningTip(true)}
+            onOpenSync={() => setIsSyncOpen(true)}
+          />
+        )}
 
         {isSyncOpen && (
           <GoogleSheetsSettings
@@ -1243,41 +532,7 @@ function App() {
         )}
       </Suspense>
 
-      <Dialog
-        open={isBulkTextOpen}
-        onOpenChange={setIsBulkTextOpen}
-      >
-        <DialogContent className="max-w-xl max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Bulk Add Items</DialogTitle>
-            <DialogDescription>
-              Paste or type one item per line. Quantities like "2 milk", "milk x3", and "3 cans of beans" are supported.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Label htmlFor="bulk-items">Grocery items</Label>
-            <Textarea
-              id="bulk-items"
-              value={bulkAddText}
-              onChange={(e) => setBulkAddText(e.target.value)}
-              placeholder="milk&#10;bread x2&#10;3 apples"
-              className="min-h-52 font-medium"
-            />
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setIsBulkTextOpen(false)
-                  setBulkAddText('')
-                }}
-              >
-                Cancel
-              </Button>
-              <Button onClick={handleBulkAddSubmit}>Add Items</Button>
-            </DialogFooter>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <BulkAddDialog open={isBulkTextOpen} onOpenChange={setIsBulkTextOpen} onAdd={addEntries} />
 
       <AlertDialog open={showClearConfirm} onOpenChange={setShowClearConfirm}>
         <AlertDialogContent>
@@ -1289,7 +544,7 @@ function App() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={handleConfirmClear}>Clear all items</AlertDialogAction>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={list.confirmClear}>Clear all items</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

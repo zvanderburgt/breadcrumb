@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { CaretDown, Plus, X, Sparkle } from '@phosphor-icons/react'
 import type { GroceryItem, ItemRelationship } from '@/lib/types'
+import { normalizeItemName } from '@/lib/learning-algorithm'
 
 interface SmartSuggestionsProps {
   items: GroceryItem[]
@@ -22,44 +23,38 @@ export function SmartSuggestions({ items, relationships, onAddItem, onDismiss, s
   const suggestions = useMemo(() => {
     if (items.length === 0 || relationships.length === 0) return []
 
-    const currentItemNames = new Set(
-      items
-        .filter(item => !item.isTombstone)
-        .map(item => item.name.toLowerCase().trim().replace(/s$/, ''))
-    )
-    
+    const currentItems = new Map<string, string[]>()
+    for (const item of items) {
+      if (item.isTombstone) continue
+      const key = normalizeItemName(item.name)
+      const matches = currentItems.get(key) ?? []
+      matches.push(item.name)
+      currentItems.set(key, matches)
+    }
+
     const suggestionMap = new Map<string, { strength: number, relatedItems: Set<string> }>()
+    for (const { item1, item2, strength } of relationships) {
+      const first = currentItems.get(item1)
+      const second = currentItems.get(item2)
+      // A pair suggests something only when exactly one end is on the list.
+      const matches = first ?? second
+      if (!matches || (first && second)) continue
 
-    for (const item of items.filter(i => !i.isTombstone)) {
-      const normalizedItem = item.name.toLowerCase().trim().replace(/s$/, '')
-      
-      const relatedRels = relationships.filter(rel => 
-        rel.item1 === normalizedItem || rel.item2 === normalizedItem
-      )
-
-      for (const rel of relatedRels) {
-        const suggestedItem = rel.item1 === normalizedItem ? rel.item2 : rel.item1
-        
-        if (currentItemNames.has(suggestedItem)) continue
-        
-        if (!suggestionMap.has(suggestedItem)) {
-          suggestionMap.set(suggestedItem, { strength: 0, relatedItems: new Set() })
-        }
-        
-        const suggestion = suggestionMap.get(suggestedItem)!
-        suggestion.strength += rel.strength
-        suggestion.relatedItems.add(item.name)
-      }
+      const name = first ? item2 : item1
+      const suggestion = suggestionMap.get(name) ?? { strength: 0, relatedItems: new Set<string>() }
+      suggestion.strength += strength * matches.length
+      for (const match of matches) suggestion.relatedItems.add(match)
+      suggestionMap.set(name, suggestion)
     }
 
     const suggestionArray: Suggestion[] = Array.from(suggestionMap.entries())
+      .sort(([, a], [, b]) => b.strength - a.strength)
+      .slice(0, 5)
       .map(([itemName, data]) => ({
         itemName: capitalizeWords(itemName),
         strength: data.strength,
         reason: generateReason(data.relatedItems.size, Array.from(data.relatedItems))
       }))
-      .sort((a, b) => b.strength - a.strength)
-      .slice(0, 5)
 
     return suggestionArray
   }, [items, relationships])

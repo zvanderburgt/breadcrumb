@@ -100,7 +100,7 @@ export function extractAmountFromName(rawName: string): { name: string; amount: 
   };
 
   // trailing bracketed amount: "Eggs (dozen)", "Eggs [12]", "Milk (x2)"
-  const bracket = name.match(/[\[(]([^\])]+)[\])]\s*$/);
+  const bracket = name.match(/[[(]([^\])]+)[\])]\s*$/);
   if (bracket) {
     const inner = bracket[1].trim();
     const parsed = readQuantity(inner);

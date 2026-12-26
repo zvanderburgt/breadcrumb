@@ -89,6 +89,11 @@ export function createFakeSheets(options: FakeSheetsOptions = {}): FakeSheets {
   }
 
   const api: SheetsApi = {
+    async batchGetValues(_sheetId, ranges) {
+      calls.push({ method: 'batchGetValues', range: ranges.join(',') });
+      return ranges.map(range => readSlice(parseRange(range)));
+    },
+
     async getValues(_sheetId, range) {
       calls.push({ method: 'getValues', range });
       return readSlice(parseRange(range));
@@ -152,7 +157,7 @@ export function createFakeSheets(options: FakeSheetsOptions = {}): FakeSheets {
     calls,
     valueInputOptions,
     writeCount: () => calls.filter((call) => call.method === 'batchUpdateValues' || call.method === 'appendValues').length,
-    readCount: () => calls.filter((call) => call.method === 'getValues').length,
+    readCount: () => calls.filter((call) => call.method === 'getValues' || call.method === 'batchGetValues').length,
     rowsFor: (sheet: string) => table(sheet),
   };
 

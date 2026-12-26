@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 
 import { UnifiedScanDialog } from '@/components/UnifiedScanDialog'
 
+const scanner = vi.hoisted(() => ({
+  start: vi.fn<(...args: [unknown, unknown, (text: string) => Promise<void>]) => Promise<void>>().mockResolvedValue(undefined),
+  stop: vi.fn().mockResolvedValue(undefined),
+  clear: vi.fn(),
+}))
+
 vi.mock('html5-qrcode', () => ({
   Html5Qrcode: class {
-    start = vi.fn().mockResolvedValue(undefined)
-    stop = vi.fn().mockResolvedValue(undefined)
-    clear = vi.fn()
+    start = scanner.start
+    stop = scanner.stop
+    clear = scanner.clear
   },
 }))
 
@@ -26,9 +32,37 @@ describe('UnifiedScanDialog', () => {
       onClose={vi.fn()}
       onProductScanned={vi.fn()}
       onItemsExtracted={vi.fn()}
-      learnedBrands={[]}
     />,
   )
+
+  it('keeps one camera session and sends scans to the latest callback', async () => {
+    vi.clearAllMocks()
+    const original = vi.fn()
+    const latest = vi.fn()
+    const props = { open: true, onClose: vi.fn(), onItemsExtracted: vi.fn() }
+    const { rerender, unmount } = render(<UnifiedScanDialog {...props} onProductScanned={original} />)
+    await screen.findByText('Live camera active')
+    rerender(<UnifiedScanDialog {...props} onProductScanned={latest} />)
+    await act(() => scanner.start.mock.calls[0][2]('049000050127'))
+    expect(latest).toHaveBeenCalledWith('Coca-Cola Classic 12-pack')
+    expect(original).not.toHaveBeenCalled()
+    expect(scanner.start).toHaveBeenCalledOnce()
+    unmount()
+    await waitFor(() => expect(scanner.clear).toHaveBeenCalledOnce())
+    expect(scanner.stop).toHaveBeenCalledOnce()
+  })
+
+  it('releases the camera when permission arrives after closing', async () => {
+    vi.clearAllMocks()
+    let grantPermission!: () => void
+    scanner.start.mockReturnValueOnce(new Promise<void>(resolve => { grantPermission = resolve }))
+    const { unmount } = renderDialog()
+    await waitFor(() => expect(scanner.start).toHaveBeenCalledOnce())
+    unmount()
+    grantPermission()
+    await waitFor(() => expect(scanner.clear).toHaveBeenCalledOnce())
+    expect(scanner.stop).toHaveBeenCalledOnce()
+  })
 
   it('keeps the scan step free of the tips section', () => {
     renderDialog()

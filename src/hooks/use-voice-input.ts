@@ -21,6 +21,23 @@ export function mergeFinalTranscripts(pending: string, next: string): string {
   return `${a} ${b}`;
 }
 
+// lib.dom supplies the result types but not the recognition controller.
+interface Recognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: (event: { resultIndex: number; results: SpeechRecognitionResultList }) => void;
+  onerror: (event: { error: string }) => void;
+  onend: () => void;
+  start(): void;
+  stop(): void;
+}
+
+type SpeechWindow = Window & {
+  SpeechRecognition?: new () => Recognition;
+  webkitSpeechRecognition?: new () => Recognition;
+};
+
 const FINAL_SETTLE_MS = 900;
 
 export function useVoiceInput(options: VoiceInputOptions = {}) {
@@ -29,7 +46,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
   const [isListening, setIsListening] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
   const [transcript, setTranscript] = useState("");
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<Recognition | null>(null);
   const onResultRef = useRef(onResult);
   const onErrorRef = useRef(onError);
   const shouldKeepListeningRef = useRef(false);
@@ -48,8 +65,6 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
       onResultRef.current?.(pending);
     }
   }, []);
-  const flushPendingFinalRef = useRef(flushPendingFinal);
-  flushPendingFinalRef.current = flushPendingFinal;
 
   useEffect(() => {
     onResultRef.current = onResult;
@@ -57,9 +72,8 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
   }, [onResult, onError]);
 
   useEffect(() => {
-    const SpeechRecognition =
-      (window as any).SpeechRecognition ||
-      (window as any).webkitSpeechRecognition;
+    const speech = window as SpeechWindow;
+    const SpeechRecognition = speech.SpeechRecognition ?? speech.webkitSpeechRecognition;
 
     if (SpeechRecognition) {
       setIsSupported(true);
@@ -68,7 +82,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
       recognitionRef.current.interimResults = true;
       recognitionRef.current.lang = language;
 
-      recognitionRef.current.onresult = (event: any) => {
+      recognitionRef.current.onresult = (event) => {
         let finalTranscript = "";
         let interimTranscript = "";
 
@@ -91,15 +105,13 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
           if (settleTimeoutRef.current) {
             clearTimeout(settleTimeoutRef.current);
           }
-          settleTimeoutRef.current = setTimeout(() => {
-            flushPendingFinalRef.current();
-          }, FINAL_SETTLE_MS);
+          settleTimeoutRef.current = setTimeout(flushPendingFinal, FINAL_SETTLE_MS);
         } else if (interimTranscript) {
           setTranscript(interimTranscript);
         }
       };
 
-      recognitionRef.current.onerror = (event: any) => {
+      recognitionRef.current.onerror = (event) => {
         console.error("Speech recognition error:", event.error);
 
         // Recover silently in continuous mode for transient/no-input cases.
@@ -174,7 +186,7 @@ export function useVoiceInput(options: VoiceInputOptions = {}) {
         recognitionRef.current.stop();
       }
     };
-  }, [continuous, language]);
+  }, [continuous, language, flushPendingFinal]);
 
   const startListening = useCallback(() => {
     if (recognitionRef.current && !isListening) {

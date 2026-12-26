@@ -73,8 +73,6 @@ describe("ItemInputBar", () => {
 
     render(
       <ItemInputBar
-        newItemName=""
-        onNewItemNameChange={vi.fn()}
         onAddItem={vi.fn()}
         isListening={false}
         isSupported={true}

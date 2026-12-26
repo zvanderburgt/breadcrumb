@@ -335,11 +335,11 @@ describe('sync engine: concurrency', () => {
     await deviceA.sync([item({ id: 'milk' })], []);
 
     // Device B appends its own item between A's read and A's write.
-    const originalGet = fake.api.getValues.bind(fake.api);
+    const originalGet = fake.api.batchGetValues.bind(fake.api);
     let injected = false;
-    fake.api.getValues = async (sheetId, range) => {
-      const values = await originalGet(sheetId, range);
-      if (!injected && range.endsWith('!A1:K')) {
+    fake.api.batchGetValues = async (sheetId, ranges) => {
+      const values = await originalGet(sheetId, ranges);
+      if (!injected && ranges[0].endsWith('!A1:K')) {
         injected = true;
         fake.state.rowsFor('GroceryList').push([
           'eggs',
@@ -364,5 +364,65 @@ describe('sync engine: concurrency', () => {
     const ids = dataRows(fake).map((row) => row[0]);
     expect(ids).toContain('eggs');
     expect(ids).toContain('milk');
+  });
+});
+
+describe('sync recovery and request counts', () => {
+  it('reads both tabs in one request, including during setup', async () => {
+    const fake = createFakeSheets();
+    const engine = makeEngine(fake);
+    await engine.sync([], []);
+    expect(fake.state.readCount()).toBe(1);
+    const before = fake.state.calls.length;
+    await engine.sync([], []);
+    expect(fake.state.calls.slice(before).map(c => c.method)).toEqual(['batchGetValues']);
+  });
+
+  it('reconciles a lost append response on the next sync without duplicating items', async () => {
+    const fake = createFakeSheets();
+    const engine = makeEngine(fake);
+    const append = fake.api.appendValues;
+    fake.api.appendValues = async (...args) => {
+      await append(...args);
+      throw new Error('Lost response');
+    };
+    await expect(engine.sync([item({})], [])).rejects.toThrow('Lost response');
+    const result = await engine.sync([item({})], []);
+    expect(result.appendedRows).toBe(0);
+    expect(dataRows(fake)).toHaveLength(1);
+  });
+
+  it('merges same-id edits from different rows before removing duplicate rows', async () => {
+    const fake = createFakeSheets({
+      items: [
+        [...ITEM_HEADER],
+        ['milk', 'Whole Milk', 'FALSE', '', 100, '', 2, 300, 'a', 'FALSE'],
+        ['milk', 'Milk', 'TRUE', 400, 100, '', 1, 100, 'b', 'FALSE'],
+        ['milk', 'Milk', 'FALSE', '', 100, '', 1, 100, 'c', 'FALSE'],
+      ],
+    });
+    const first = await makeEngine(fake).sync([], []);
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]).toMatchObject({ name: 'Whole Milk', quantity: 2, checked: true, checkedAt: 400 });
+    expect(first.clearedRows).toBe(2);
+    expect(dataRows(fake)).toHaveLength(1);
+    const second = await makeEngine(fake, 'other').sync([], []);
+    expect(second.writtenRows).toBe(0);
+    expect(second.items).toEqual(first.items);
+  });
+
+  it('retains a legacy tombstone until its deletion record has been saved', async () => {
+    const fake = createFakeSheets({
+      items: [[...ITEM_HEADER], ['milk', 'Milk', 'FALSE', '', 100, '', '', 150, 'me', 'TRUE']],
+    });
+    const engine = makeEngine(fake);
+    const append = fake.api.appendValues;
+    fake.api.appendValues = async () => { throw new Error('Write failed'); };
+    await expect(engine.sync([], [])).rejects.toThrow('Write failed');
+    expect(dataRows(fake)[0][9]).toBe('TRUE');
+    fake.api.appendValues = append;
+    expect((await engine.sync([item({})], [])).items).toEqual([]);
+    expect(deletionRows(fake)).toHaveLength(1);
+    expect(dataRows(fake)).toHaveLength(0);
   });
 });

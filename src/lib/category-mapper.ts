@@ -1178,17 +1178,12 @@ function bestKeywordCategory(normalized: string): StoreCategory | null {
   return (best ?? bestPackaging)?.category ?? null;
 }
 
-export function categorizeItem(
-  itemName: string,
-  learnedBrands?: LearnedBrand[],
-): StoreCategory {
-  const normalized = itemName.toLowerCase().trim();
+export function isStoreCategory(value: unknown): value is StoreCategory {
+  return typeof value === "string" &&
+    Object.prototype.hasOwnProperty.call(STORE_CATEGORIES, value);
+}
 
-  const learned = learnedBrands
-    ? findLearnedBrandMatch(normalized, learnedBrands)
-    : null;
-  if (learned) return learned.category;
-
+function categorizeByRules(normalized: string): StoreCategory {
   for (const { matcher, category } of STATE_MODIFIERS) {
     if (matcher.test(normalized)) return category;
   }
@@ -1202,6 +1197,27 @@ export function categorizeItem(
   // Short brands are a last resort for the same reason they cannot outrank
   // keywords above.
   return recognizeBrand(normalized)?.category ?? "other";
+}
+
+// The static rules scan every keyword and brand. Cache only these results so
+// checking an item is cheap and a new brand correction takes effect immediately.
+const ruleCache = new Map<string, StoreCategory>();
+const MAX_CACHED_NAMES = 512;
+
+export function categorizeItem(
+  itemName: string,
+  learnedBrands?: LearnedBrand[],
+): StoreCategory {
+  const normalized = itemName.toLowerCase().trim();
+  const learned = learnedBrands && findLearnedBrandMatch(normalized, learnedBrands);
+  if (learned && isStoreCategory(learned.category)) return learned.category;
+
+  const cached = ruleCache.get(normalized);
+  if (cached) return cached;
+  const category = categorizeByRules(normalized);
+  if (ruleCache.size >= MAX_CACHED_NAMES) ruleCache.delete(ruleCache.keys().next().value!);
+  ruleCache.set(normalized, category);
+  return category;
 }
 
 export function getCategoryInfo(category: StoreCategory): CategoryDefinition {

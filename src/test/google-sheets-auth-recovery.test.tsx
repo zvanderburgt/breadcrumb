@@ -298,6 +298,16 @@ describe('adaptive polling', () => {
     expect(engine.sync).toHaveBeenCalledTimes(5);
   });
 
+  it('cancels a coalesced push and the poll timer on disconnect', async () => {
+    const hook = await startPolling();
+    await act(async () => hook.result.current.syncNow());
+    expect(vi.getTimerCount()).toBeGreaterThanOrEqual(2);
+    act(() => hook.result.current.disconnect());
+    expect(vi.getTimerCount()).toBe(0);
+    await advance(60000);
+    expect(engine.sync).toHaveBeenCalledOnce();
+  });
+
   it('pauses while hidden or offline and resumes when visible and online', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -315,4 +325,34 @@ describe('adaptive polling', () => {
     await act(async () => { window.dispatchEvent(new Event('online')); });
     expect(engine.sync).toHaveBeenCalledTimes(2);
   });
+});
+
+it('leaves the list and local storage untouched on a quiet sync', async () => {
+  configureSheet();
+  vi.mocked(trySilentSignIn).mockResolvedValue(true);
+  engine.sync.mockResolvedValue({ items: [{ ...milk, isTombstone: false }], deletions: new Map() });
+  const change = vi.fn();
+  const { result } = renderHook(() => useGoogleSheetsSync({ localItems: [milk], onItemsChange: change }));
+  await waitFor(() => expect(result.current.syncState.status).toBe('synced'));
+  expect(change).not.toHaveBeenCalled();
+  expect(window.localStorage.getItem('google-sheets-pending-deletions')).toBeNull();
+  expect(JSON.parse(window.localStorage.getItem(CONFIG_KEY)!)).not.toHaveProperty('lastSyncAt');
+  expect(result.current.lastSyncTime).toBeTruthy();
+});
+
+it('ignores a response from the previous sheet after a switch', async () => {
+  configureSheet();
+  vi.mocked(trySilentSignIn).mockResolvedValue(true);
+  let finish!: () => void;
+  engine.sync.mockReturnValueOnce(new Promise((resolve) => {
+    finish = () => resolve({ items: [milk], deletions: new Map() });
+  }));
+  const change = vi.fn();
+  const { result } = renderHook(() => useGoogleSheetsSync({ localItems: [], onItemsChange: change }));
+  await waitFor(() => expect(engine.sync).toHaveBeenCalledOnce());
+  await act(async () => result.current.setConfig({ sheetId: 'sheet-2' }));
+  await waitFor(() => expect(engine.sync).toHaveBeenCalledTimes(2));
+  await act(async () => finish());
+  expect(change).not.toHaveBeenCalled();
+  expect(result.current.syncState.status).toBe('synced');
 });

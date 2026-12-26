@@ -189,3 +189,14 @@ describe('field-level merge', () => {
     expect(merged[0].isTombstone).toBe(false);
   });
 });
+
+it('retains references for unchanged rows and arrays when reconciling a sync', () => {
+  const local = [item(), item({ id: 'eggs', name: 'Eggs' })];
+  const remote = local.map(row => ({ ...row, isTombstone: false }));
+  expect(mergeItems(local, remote).merged).toBe(local);
+  remote[1].name = 'Six eggs';
+  remote[1].updatedAt = 500;
+  const result = mergeItems(local, remote);
+  expect(result.merged[0]).toBe(local[0]);
+  expect(result.merged[1].name).toBe('Six eggs');
+});

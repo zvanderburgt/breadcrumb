@@ -87,8 +87,7 @@ export function BrandTrainingDialog({
     if (brandToDelete) {
       const removed = onDeleteBrand(brandToDelete)
       setBrandToDelete(null)
-      if (removed) {
-      } else {
+      if (!removed) {
         toast.error('Could not remove this brand. Try again.')
       }
     }
@@ -121,7 +120,7 @@ export function BrandTrainingDialog({
 
   const getConfidenceColor = (confidence: number) => {
     if (confidence >= 0.8) return 'bg-primary/10 text-primary border-primary/20'
-    if (confidence >= 0.5) return 'bg-accent/10 text-accent-foreground border-accent/20'
+    if (confidence >= 0.5) return 'bg-accent/10 text-foreground border-accent/20'
     return 'bg-muted text-muted-foreground border-muted'
   }
 

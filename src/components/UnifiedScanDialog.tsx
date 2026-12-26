@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { Camera, Check, Scan, X } from '@phosphor-icons/react'
+import { Camera, Check, Scan } from '@phosphor-icons/react'
 import { Html5Qrcode } from 'html5-qrcode'
 import { toast } from 'sonner'
 import { learnBarcode, lookupBarcodeWithLearning, isValidBarcode } from '@/lib/barcode-database'
@@ -14,14 +14,13 @@ import { setOpenRouterApiKey } from '@/lib/ocr-openrouter'
 import type { ExtractedItem } from '@/lib/ocr-shared'
 import { OCRErrorDialog } from '@/components/OCRErrorDialog'
 import { OCRScanAnimation } from '@/components/OCRScanAnimation'
-import type { LearnedBrand } from '@/lib/types'
+import { consolidateItems } from '@/lib/bulk-additions'
 
 interface UnifiedScanDialogProps {
   open: boolean
   onClose: () => void
   onProductScanned: (productName: string) => void
   onItemsExtracted: (items: Array<{ name: string; quantity: number }>) => void
-  learnedBrands?: LearnedBrand[]
 }
 
 const SCANNER_ELEMENT_ID = 'unified-scan-reader'
@@ -49,7 +48,7 @@ export function parseQuantityFromText(text: string): { name: string; quantity: n
   return { name: text.trim(), quantity: 1 }
 }
 
-export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtracted, learnedBrands }: UnifiedScanDialogProps) {
+export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtracted }: UnifiedScanDialogProps) {
   const [isScanning, setIsScanning] = useState(false)
   const [isLookingUp, setIsLookingUp] = useState(false)
   const [isProcessingOCR, setIsProcessingOCR] = useState(false)
@@ -79,8 +78,15 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
   const isProcessingOCRRef = useRef(false)
   const pendingUnknownBarcodeRef = useRef('')
 
+  // A running scanner should use the latest list callback without restarting the camera.
+  const onProductScannedRef = useRef(onProductScanned)
+  useEffect(() => {
+    onProductScannedRef.current = onProductScanned
+  }, [onProductScanned])
+
   useEffect(() => {
     openRef.current = open
+    return () => { openRef.current = false }
   }, [open])
 
   const resetState = () => {
@@ -104,31 +110,25 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     pendingUnknownBarcodeRef.current = ''
   }
 
-  const stopScanning = async () => {
+  const stopScanning = useCallback(async () => {
     // Invalidate any in-flight start requests to avoid late camera activation.
     scannerStartRequestId.current += 1
 
-    if (!scannerRef.current || !isScannerRunning.current) return
+    const scanner = scannerRef.current
+    if (!scanner || !isScannerRunning.current) return
+    isScannerRunning.current = false
+    scannerRef.current = null
+    setIsScanning(false)
 
     try {
-      await scannerRef.current.stop()
-      scannerRef.current.clear()
+      await scanner.stop()
+      scanner.clear()
     } catch (error) {
       console.error('Error stopping scanner:', error)
-    } finally {
-      isScannerRunning.current = false
-      scannerRef.current = null
-      setIsScanning(false)
     }
-  }
+  }, [])
 
-  const lookupKnownProductName = (barcode: string): string | null => {
-    const productName = lookupBarcodeWithLearning(barcode)
-    if (!productName) return null
-    return productName.trim()
-  }
-
-  const handleDetectedBarcode = async (barcode: string) => {
+  const handleDetectedBarcode = useCallback(async (barcode: string) => {
     if (isProcessingBarcode.current) return
 
     isProcessingBarcode.current = true
@@ -137,7 +137,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     try {
       if (!isValidBarcode(barcode)) return
 
-      const productName = lookupKnownProductName(barcode)
+      const productName = lookupBarcodeWithLearning(barcode)?.trim()
 
       if (!productName) {
         await stopScanning()
@@ -150,7 +150,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       setLastDetectedBarcode(barcode)
       setLastDetectedProduct(productName)
 
-      onProductScanned(productName)
+      onProductScannedRef.current(productName)
     } catch (error) {
       console.error('Barcode lookup failed:', error)
       toast.error('Could not process barcode')
@@ -158,7 +158,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       setIsLookingUp(false)
       isProcessingBarcode.current = false
     }
-  }
+  }, [stopScanning])
 
   const handleSaveUnknownBarcode = async () => {
     const productName = manualProductName.trim()
@@ -187,8 +187,8 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     await startScanning()
   }
 
-  const startScanning = async () => {
-    if (!open || step !== 'scan' || isScannerRunning.current) return
+  const startScanning = useCallback(async () => {
+    if (!openRef.current || stepRef.current !== 'scan' || scannerRef.current) return
 
     const requestId = ++scannerStartRequestId.current
 
@@ -200,6 +200,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       await wait(100)
     }
 
+    if (requestId !== scannerStartRequestId.current || !openRef.current) return
     if (!scannerElement) {
       toast.error('Camera failed to initialize. Tap Start Camera to retry.')
       return
@@ -258,7 +259,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       isScannerRunning.current = false
       setIsScanning(false)
     }
-  }
+  }, [handleDetectedBarcode])
 
   const enhanceImageForOCR = (ctx: CanvasRenderingContext2D, width: number, height: number) => {
     const imageData = ctx.getImageData(0, 0, width, height)
@@ -405,26 +406,15 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       return
     }
 
-    const consolidated = parsedItems.reduce((acc, item) => {
-      const existing = acc.find(i => i.name.toLowerCase() === item.name.toLowerCase())
-      if (existing) {
-        existing.quantity += item.quantity
-      } else {
-        acc.push({ ...item })
-      }
-      return acc
-    }, [] as Array<{ name: string; quantity: number }>)
-
-    onItemsExtracted(consolidated)
+    onItemsExtracted(consolidateItems(parsedItems))
 
     await handleClose()
   }
 
-  const handleBackToCamera = async () => {
+  const handleBackToCamera = () => {
     setExtractedText('')
     setExtractedItems([])
     setStep('scan')
-    await startScanning()
   }
 
   const handleClose = async () => {
@@ -443,7 +433,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     return () => {
       window.clearTimeout(timer)
     }
-  }, [open, step])
+  }, [open, step, startScanning])
 
   useEffect(() => {
     stepRef.current = step
@@ -461,13 +451,13 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     if (open) return
     void stopScanning()
     resetState()
-  }, [open])
+  }, [open, stopScanning])
 
   useEffect(() => {
     return () => {
       void stopScanning()
     }
-  }, [])
+  }, [stopScanning])
 
   return (
     <>

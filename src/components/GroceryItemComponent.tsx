@@ -24,7 +24,9 @@ import { Trash, PencilSimple, Minus, Plus, DotsThree, ArrowsClockwise } from '@p
 import { motion, useReducedMotion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { RenameItemDialog } from './RenameItemDialog'
-import { STORE_CATEGORIES, categorizeItem } from '@/lib/category-mapper'
+import { STORE_CATEGORIES, categorizeItem, isStoreCategory } from '@/lib/category-mapper'
+
+const categoryOptions = Object.entries(STORE_CATEGORIES)
 
 interface GroceryItemProps {
   item: GroceryItem
@@ -42,9 +44,8 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
   const [isRenameOpen, setIsRenameOpen] = useState(false)
   const [isDeleteOpen, setIsDeleteOpen] = useState(false)
   const [isRecategorizeOpen, setIsRecategorizeOpen] = useState(false)
-  const [selectedCategory, setSelectedCategory] = useState<string>(item.category ?? 'auto')
+  const [selectedCategory, setSelectedCategory] = useState('auto')
   const quantity = item.quantity ?? 1
-  const categoryOptions = Object.entries(STORE_CATEGORIES)
 
   const itemTransition = shouldReduceMotion
     ? { duration: 0 }
@@ -61,13 +62,13 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
   }
 
   const openRecategorizeDialog = () => {
-    setSelectedCategory(item.category ?? 'auto')
+    setSelectedCategory(isStoreCategory(item.category) ? item.category : 'auto')
     setIsRecategorizeOpen(true)
   }
 
   const saveCategoryChange = () => {
     if (!onCategoryChange) return
-    onCategoryChange(item.id, selectedCategory === 'auto' ? undefined : (selectedCategory as StoreCategory))
+    onCategoryChange(item.id, isStoreCategory(selectedCategory) ? selectedCategory : undefined)
     setIsRecategorizeOpen(false)
   }
 
@@ -183,70 +184,76 @@ export const GroceryItemComponent = memo(function GroceryItemComponent({ item, s
         )}
       </motion.div>
 
-      <RenameItemDialog
-        open={isRenameOpen}
-        onClose={() => setIsRenameOpen(false)}
-        currentName={item.name}
-        onRename={(newName) => onEdit(item.id, newName)}
-      />
+      {isRenameOpen && (
+        <RenameItemDialog
+          open
+          onClose={() => setIsRenameOpen(false)}
+          currentName={item.name}
+          onRename={(newName) => onEdit(item.id, newName)}
+        />
+      )}
 
-      <Dialog open={isRecategorizeOpen} onOpenChange={setIsRecategorizeOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Recategorize item</DialogTitle>
-            <DialogDescription>
-              Move {item.name} to a different section or keep it automatic.
-            </DialogDescription>
-          </DialogHeader>
-          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
-            <SelectTrigger aria-label="Category" className="w-full data-[size=default]:h-11">
-              <SelectValue placeholder="Select category" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">
-                <span className="inline-flex items-center gap-2">
-                  <ArrowsClockwise className="size-4" aria-hidden="true" />
-                  <span>Automatic ({STORE_CATEGORIES[categorizeItem(item.name, learnedBrands)].name})</span>
-                </span>
-              </SelectItem>
-              {categoryOptions.map(([value, info]) => (
-                <SelectItem key={value} value={value}>
+      {isRecategorizeOpen && (
+        <Dialog open onOpenChange={setIsRecategorizeOpen}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Recategorize item</DialogTitle>
+              <DialogDescription>
+                Move {item.name} to a different section or keep it automatic.
+              </DialogDescription>
+            </DialogHeader>
+            <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+              <SelectTrigger aria-label="Category" className="w-full data-[size=default]:h-11">
+                <SelectValue placeholder="Select category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">
                   <span className="inline-flex items-center gap-2">
-                    <span>{info.name}</span>
+                    <ArrowsClockwise className="size-4" aria-hidden="true" />
+                    <span>Automatic ({STORE_CATEGORIES[categorizeItem(item.name, learnedBrands)].name})</span>
                   </span>
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsRecategorizeOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={saveCategoryChange}>Save category</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                {categoryOptions.map(([value, info]) => (
+                  <SelectItem key={value} value={value}>
+                    <span className="inline-flex items-center gap-2">
+                      <span>{info.name}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setIsRecategorizeOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={saveCategoryChange}>Save category</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
-      <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete item?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Are you sure you want to delete "{item.name}"? This action cannot be undone.
-          </AlertDialogDescription>
-          <div className="flex gap-3 justify-end">
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                onDelete(item.id)
-                setIsDeleteOpen(false)
-              }}
-              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-            >
-              Delete
-            </AlertDialogAction>
-          </div>
-        </AlertDialogContent>
-      </AlertDialog>
+      {isDeleteOpen && (
+        <AlertDialog open onOpenChange={setIsDeleteOpen}>
+          <AlertDialogContent>
+            <AlertDialogTitle>Delete item?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete "{item.name}"? This action cannot be undone.
+            </AlertDialogDescription>
+            <div className="flex gap-3 justify-end">
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  onDelete(item.id)
+                  setIsDeleteOpen(false)
+                }}
+                className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              >
+                Delete
+              </AlertDialogAction>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+      )}
     </>
   )
 })

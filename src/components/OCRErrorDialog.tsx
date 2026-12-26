@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog'
-import { Warning, X } from '@phosphor-icons/react'
+import { X } from '@phosphor-icons/react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 
 interface OCRErrorDialogProps {

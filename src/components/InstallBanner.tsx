@@ -4,9 +4,7 @@ import { Button } from '@/components/ui/button'
 import { DeviceMobile, X, ShareNetwork, PlusSquare, ArrowDown } from '@phosphor-icons/react'
 import type { PWAInstallState } from '@/hooks/use-pwa-install'
 
-interface InstallBannerProps extends PWAInstallState {}
-
-export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: InstallBannerProps) {
+export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: PWAInstallState) {
   const [isInstalling, setIsInstalling] = useState(false)
   const [showIOSSteps, setShowIOSSteps] = useState(false)
 
@@ -33,7 +31,7 @@ export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: In
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -12 }}
         transition={{ duration: 0.25, ease: 'easeOut' }}
-        className="border-b border-border bg-linear-to-r from-green-50 to-emerald-50 dark:from-green-950/40 dark:to-emerald-950/40"
+        className="border-b border-border bg-linear-to-r from-secondary to-card"
       >
         {/* One 44px-tall row on phones: the old title+subtitle stack was 57px and
             still truncated the subtitle at 360px, so the subtitle only appears
@@ -41,7 +39,7 @@ export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: In
         <div className="w-full mx-auto px-3 sm:px-[5%] py-0.5 sm:py-2.5">
           {!showIOSSteps ? (
             <div className="flex items-center gap-2 sm:gap-3">
-              <div className="shrink-0 h-7 w-7 sm:h-9 sm:w-9 rounded-lg bg-green-600/10 text-green-700 dark:bg-green-500/15 dark:text-green-300 flex items-center justify-center">
+              <div className="shrink-0 h-7 w-7 sm:h-9 sm:w-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                 <DeviceMobile size={16} weight="fill" />
               </div>
               <div className="flex-1 min-w-0">
@@ -57,7 +55,7 @@ export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: In
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <Button
                   size="sm"
-                  className="h-11 sm:h-8 text-xs bg-green-600/15 text-green-800 hover:bg-green-600/25 dark:bg-green-500/20 dark:text-green-100 dark:hover:bg-green-500/30 px-2.5 sm:px-3"
+                  className="h-11 sm:h-8 text-xs bg-primary/10 text-brand-ink hover:bg-primary/20 px-2.5 sm:px-3"
                   onClick={handleInstall}
                   disabled={isInstalling}
                 >
@@ -106,17 +104,17 @@ export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: In
               </div>
               <ol className="space-y-1.5 text-xs text-muted-foreground">
                 <li className="flex items-center gap-2">
-                  <span className="shrink-0 h-5 w-5 rounded-full bg-green-600 text-white flex items-center justify-center text-xs font-bold">1</span>
+                  <span className="shrink-0 h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</span>
                   <span>
                     Tap the{' '}
                     <span className="inline-flex items-center gap-0.5 text-foreground font-medium">
-                      <ShareNetwork size={12} className="text-blue-500" /> Share
+                      <ShareNetwork size={12} className="text-blue" /> Share
                     </span>{' '}
                     button in Safari's menu bar
                   </span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="shrink-0 h-5 w-5 rounded-full bg-green-600 text-white flex items-center justify-center text-xs font-bold">2</span>
+                  <span className="shrink-0 h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">2</span>
                   <span>
                     Scroll down and tap{' '}
                     <span className="inline-flex items-center gap-0.5 text-foreground font-medium">
@@ -125,7 +123,7 @@ export function InstallBanner({ canInstall, isIOS, triggerInstall, dismiss }: In
                   </span>
                 </li>
                 <li className="flex items-center gap-2">
-                  <span className="shrink-0 h-5 w-5 rounded-full bg-green-600 text-white flex items-center justify-center text-xs font-bold">3</span>
+                  <span className="shrink-0 h-5 w-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">3</span>
                   <span>Tap <span className="text-foreground font-medium">Add</span> in the top-right corner</span>
                 </li>
               </ol>

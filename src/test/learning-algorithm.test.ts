@@ -220,8 +220,8 @@ describe("GroceryLearningAlgorithm", () => {
       createItem("olives", { checked: true, checkedAt: 21_000 }),
     ];
 
-    algorithm.recordCheckoff(completedItems);
-    algorithm.recordCheckoff(completedItems);
+    expect(algorithm.recordCheckoff(completedItems)).toBe(true);
+    expect(algorithm.recordCheckoff(completedItems)).toBe(false);
 
     const data = algorithm.exportData();
     expect(data.trips).toHaveLength(1);
@@ -381,5 +381,44 @@ describe("GroceryLearningAlgorithm", () => {
     const data = algorithm.exportData();
     expect(data.trips).toHaveLength(1);
     expect(data.relationships).toHaveLength(0);
+  });
+
+  it("indexes each name once per trip and preserves its first pickup position", () => {
+    const first = new GroceryLearningAlgorithm();
+    first.recordCheckoff(createCheckedTripItems(["milk", "apple", "apples"], 1_000));
+    first.recordCheckoff(createCheckedTripItems(["bread", "tea"], 40_000));
+    const { relationships, trips } = first.exportData();
+    const restored = new GroceryLearningAlgorithm(relationships, trips);
+    expect(restored.organizeList([createItem("apples")])[0]).toMatchObject({
+      averagePosition: 1, confidence: 0.3,
+    });
+    restored.recordCheckoff(createCheckedTripItems(["apple", "milk"], 90_000));
+    expect(restored.organizeList([createItem("apples")])[0]).toMatchObject({
+      averagePosition: 0.5, confidence: 1,
+    });
+    expect(trips).toHaveLength(2);
+    expect(relationships[0].coOccurrences).toBe(1);
+    expect(restored.exportData().relationships[0].coOccurrences).toBe(2);
+  });
+
+  it("counts pickups on both edges of a moving two-second burst", () => {
+    const algorithm = new GroceryLearningAlgorithm();
+    algorithm.recordCheckoff(createCheckedTripItems(["a", "b", "c", "d"], 1_000, 2_000));
+    const { relationships } = algorithm.exportData();
+    expect(relationships[0].strength).toBeCloseTo(0.6 / 2);
+    expect(relationships[1].strength).toBeCloseTo(0.6 / 3);
+    expect(relationships[2].strength).toBeCloseTo(0.6 / 3);
+  });
+
+  it("keeps all rows visible when sheet categories or saved hints are invalid", () => {
+    const algorithm = new GroceryLearningAlgorithm();
+    const sections = algorithm.organizeList([
+      createItem("milk", { category: "Dairy" }),
+      createItem("pasta", { category: "not-a-section" }),
+      createItem("Zoblax", { category: "constructor" }),
+    ], undefined, { pasta: "snacks", milk: "stale" as StoreCategory });
+    expect(findItemSectionId(sections, "milk")).toBe("dairy");
+    expect(findItemSectionId(sections, "pasta")).toBe("snacks");
+    expect(findItemSectionId(sections, "Zoblax")).toBe("other");
   });
 });

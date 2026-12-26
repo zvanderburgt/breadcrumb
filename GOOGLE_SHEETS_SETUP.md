@@ -154,8 +154,8 @@ Tap the header badge to see the last successful sync and recovery controls.
 - Verify both Google accounts have Editor access
 
 ### Items duplicated after sync
-- This shouldn't happen with last-write-wins
-- If it does: Clear learning data (Settings → Data Management) and re-sync
+- Choose **Sync Now**. If the same ID appears in multiple rows, sync combines the latest content and check mark and clears the extra rows.
+- Rows with different IDs remain separate, even when names match. Check their quantities and remove any unwanted item in the app. You can keep your learning history.
 
 ---
 

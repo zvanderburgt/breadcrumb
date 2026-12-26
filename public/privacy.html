@@ -10,8 +10,8 @@
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="https://breadcrumbapp.netlify.app/privacy" />
-    <meta name="theme-color" content="#4ca567" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1f2e23" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f7f7f1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111c1a" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -22,25 +22,24 @@
       rel="stylesheet"
     />
     <style>
-      /* Tokens mirror src/index.css so these static pages sit inside the app's
-         palette and type ramp (DESIGN.md) rather than inventing a second one. */
+      /* Match the app palette in src/main.css on these standalone pages. */
       :root {
         color-scheme: light dark;
-        --bg: oklch(0.98 0.01 145);
-        --surface: oklch(0.96 0.01 145);
-        --ink: oklch(0.25 0.02 145);
-        --muted: oklch(0.5 0.01 145);
-        --border: oklch(0.88 0.01 145);
-        --primary: oklch(0.55 0.19 145);
+        --bg: #f7f7f1;
+        --surface: #eff2ee;
+        --ink: #192e28;
+        --muted: #586963;
+        --border: #dfe5df;
+        --primary: #087451;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: oklch(0.15 0.01 145);
-          --surface: oklch(0.18 0.01 145);
-          --ink: oklch(0.95 0.005 145);
-          --muted: oklch(0.65 0.01 145);
-          --border: oklch(0.28 0.01 145);
-          --primary: oklch(0.6 0.19 145);
+          --bg: #111c1a;
+          --surface: #1c2a28;
+          --ink: #f2f6f1;
+          --muted: #acbfb8;
+          --border: #354642;
+          --primary: #62d5a3;
         }
       }
       * {

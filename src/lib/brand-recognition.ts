@@ -701,9 +701,8 @@ export function findLearnedBrandMatch(
     if (brand.confidence < 0.5 || brand.occurrences < 2) continue;
     const key = brand.brand.toLowerCase().trim();
     if (!key || (best && key.length <= best.brand.length)) continue;
-    if (
-      new RegExp(`^${escapeRegExp(key)}(e?s)?([^a-z]|$)`).test(normalized)
-    ) {
+    // Check the literal prefix before testing its plural or word boundary.
+    if (normalized.startsWith(key) && /^(e?s)?([^a-z]|$)/.test(normalized.slice(key.length))) {
       best = brand;
     }
   }

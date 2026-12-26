@@ -33,6 +33,8 @@ export function useLocalStorage<T>(
           typeof newValue === "function"
             ? (newValue as (oldValue?: T) => T)(prev)
             : newValue;
+        // A functional update can signal that a sync found no changes.
+        if (Object.is(resolved, prev)) return prev;
         try {
           window.localStorage.setItem(key, JSON.stringify(resolved));
         } catch {

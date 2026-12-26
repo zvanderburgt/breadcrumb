@@ -14,7 +14,7 @@ export class BrandLearningSystem {
   }
 
   constructor(existingBrands: LearnedBrand[] = []) {
-    this.learnedBrands = existingBrands;
+    this.learnedBrands = existingBrands.map((brand) => ({ ...brand }));
   }
 
   private extractPotentialBrand(itemName: string): string | null {
@@ -26,7 +26,7 @@ export class BrandLearningSystem {
       return words[0];
     }
 
-    const capitalizedWords = itemName.split(/\s+/).filter((word) => {
+    const capitalizedWords = itemName.trim().split(/\s+/).filter((word) => {
       return word[0] === word[0].toUpperCase() && word.length > 2;
     });
 
@@ -105,8 +105,7 @@ export class BrandLearningSystem {
   learnFromPattern(items: GroceryItem[], sectionCategory: StoreCategory): void {
     items.forEach((item) => {
       // Only learn names the rules cannot place. Otherwise ordinary nouns
-      // ('chicken', 'cream') become "brands" that outrank every keyword, and
-      // this runs on every re-organize, so occurrences count renders.
+      // ('chicken', 'cream') become "brands" that outrank every keyword.
       if (categorizeItem(item.name) !== "other") {
         return;
       }
@@ -182,7 +181,7 @@ export class BrandLearningSystem {
   }
 
   exportData(): LearnedBrand[] {
-    return this.learnedBrands;
+    return this.learnedBrands.map((brand) => ({ ...brand }));
   }
 
   cleanupOldBrands(maxAgeMs: number = 90 * 24 * 60 * 60 * 1000): void {
@@ -266,7 +265,6 @@ export class BrandLearningSystem {
   learnManualCorrection(
     itemName: string,
     newCategory: StoreCategory,
-    oldCategory?: StoreCategory,
   ): void {
     // Extract the brand from the item name
     const potentialBrand = this.extractPotentialBrand(itemName);

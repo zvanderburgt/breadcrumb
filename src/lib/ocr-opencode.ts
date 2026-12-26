@@ -18,7 +18,6 @@ import { GROCERY_PROMPT, parseItemsFromResponse, type ExtractedItem } from './oc
 const ENDPOINT_KEY = 'opencode-endpoint';
 const API_KEY_KEY = 'opencode-api-key';
 const SELECTED_MODEL_KEY = 'opencode-selected-model';
-const CACHED_MODELS_KEY = 'opencode-cached-models';
 const MODELS_CACHE_TIME_KEY = 'opencode-models-cache-time';
 const SESSION_KEY = 'opencode-session-id';
 

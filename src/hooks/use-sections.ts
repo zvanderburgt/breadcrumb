@@ -1,197 +1,104 @@
-import { useCallback } from "react";
-import { useLocalStorage } from "./use-local-storage";
-import type { GroceryItem, StoreCategory, Section } from "@/lib/types";
-import { STORE_CATEGORIES } from "@/lib/category-mapper";
-import { toTitleCase } from "@/lib/utils";
-import { GroceryLearningAlgorithm } from "@/lib/learning-algorithm";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
+import type { Section } from '@/lib/types'
+import { expandSections, findSectionsWithNewItems } from '@/lib/section-visibility'
+import { useLocalStorage } from './use-local-storage'
 
-interface UseSectionsReturn {
-  sections: Section[];
-  addSection: (name: string) => void;
-  renameSection: (sectionId: string, newName: string) => void;
-  reorderSections: (sectionIds: string[]) => void;
-  collapseSection: (sectionId: string) => void;
-  uncollapseSectionIfNeeded: (sectionId: string, sections: Section[]) => void;
-  collapseSectionIfComplete: (
-    sectionId: string,
-    sectionItemIds: Set<string>,
-    items: GroceryItem[],
-  ) => void;
-  getSectionsWithItems: (
-    items: GroceryItem[],
-    hints: Record<string, StoreCategory>,
-  ) => Section[];
-}
+export function useSections(organized: Section[], hasLearnedOrder: boolean) {
+  const [names, setNames] = useLocalStorage<Record<string, string>>('section-custom-names', {})
+  const [order, setOrder] = useLocalStorage<string[]>('section-order', [])
+  const [collapsedSections, setCollapsedSections] = useLocalStorage<Record<string, boolean>>('collapsed-sections', {})
+  const [isOrganizeMode, setIsOrganizeMode] = useState(false)
+  const [filteredSection, setFilteredSection] = useState<string | null>(null)
 
-/**
- * Manages section/category organization: custom names, ordering, collapsed state,
- * and integration with learning algorithm for smart categorization.
- */
-export function useSections(
-  learningAlgorithm: GroceryLearningAlgorithm,
-): UseSectionsReturn {
-  const [customSectionNames, setCustomSectionNames] = useLocalStorage<
-    Record<string, string>
-  >("section-custom-names", {});
-  const [sectionOrder, setSectionOrder] = useLocalStorage<string[]>(
-    "section-order",
-    [],
-  );
-  const [collapsedSections, setCollapsedSections] = useLocalStorage<
-    Set<string>
-  >("collapsed-sections", new Set());
+  // A legacy build stored a single section automatically. It cannot have
+  // been reordered, so allow learning to keep determining the order.
+  const hasManualOrder = (order?.length ?? 0) > 1
+  const namedSections = useMemo(() => organized.map(section => ({
+    ...section, customName: names?.[section.id]
+  })), [organized, names])
 
-  // Get safe defaults for all stored section state
-  const safeSectionOrder = sectionOrder ?? [];
-  const safeCustomNames = customSectionNames ?? {};
-  const safeCollapsedSections = collapsedSections ?? new Set();
+  const sections = useMemo(() => {
+    if (!hasManualOrder) return namedSections
+    const ranks = new Map(order?.map((id, index) => [id, index]))
+    return [...namedSections].sort((a, b) =>
+      (ranks.get(a.id) ?? ranks.size) - (ranks.get(b.id) ?? ranks.size)
+    )
+  }, [hasManualOrder, namedSections, order])
 
-  // Get sections enriched with items (based on item categories)
-  const getSectionsWithItems = useCallback(
-    (items: GroceryItem[], hints: Record<string, StoreCategory>): Section[] => {
-      const sectionMap = new Map<string, Section>();
+  const visibleSections = useMemo(() => {
+    if (isOrganizeMode || !filteredSection) return sections
+    return sections.filter(section => section.id === filteredSection)
+  }, [sections, filteredSection, isOrganizeMode])
 
-      // Initialize all known sections
-      const allSectionIds = Array.from(
-        new Set([...safeSectionOrder, ...Object.keys(STORE_CATEGORIES)]),
-      );
+  useEffect(() => {
+    if (sections.length === 0) setIsOrganizeMode(false)
+    if (filteredSection && visibleSections.length === 0) setFilteredSection(null)
+  }, [sections.length, visibleSections.length, filteredSection])
 
-      allSectionIds.forEach((sectionId) => {
-        sectionMap.set(sectionId, {
-          id: sectionId,
-          name:
-            safeCustomNames[sectionId] ||
-            STORE_CATEGORIES[sectionId as StoreCategory]?.name ||
-            toTitleCase(sectionId),
-          items: [],
-          averagePosition: 0,
-          confidence: 1,
-          icon: STORE_CATEGORIES[sectionId as StoreCategory]?.icon,
-          isLearned: false,
-        });
-      });
+  // Keep the saved layout on mount, then reopen collapsed sections for new
+  // requests, including the first addition after clearing an entire list.
+  const previousIds = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const previous = previousIds.current
+    previousIds.current = new Set(organized.flatMap(section => section.items.map(item => item.id)))
+    if (!previous) return
+    const added = findSectionsWithNewItems(organized, previous)
+    if (added.length) {
+      const ids = added.map(section => section.id)
+      setCollapsedSections(current => expandSections(current, ids) ?? current ?? {})
+    }
+  }, [organized, setCollapsedSections])
 
-      // Assign items to sections (filter out tombstones)
-      items.forEach((item) => {
-        if (item.isTombstone) return; // Don't display deleted items
-        const category = hints[item.name] || item.category || "other";
-        const section = sectionMap.get(category);
-        if (section) {
-          section.items.push(item);
-        }
-      });
+  // A moved item should be revealed just like a new one. Let the next
+  // organization determine its destination, including learned placement.
+  const revealAfterMove = useCallback((id: string) => {
+    previousIds.current?.delete(id)
+    setFilteredSection(null)
+  }, [])
 
-      // Sort sections by custom order
-      return Array.from(sectionMap.values()).sort((a, b) => {
-        const aIdx = safeSectionOrder.indexOf(a.id);
-        const bIdx = safeSectionOrder.indexOf(b.id);
-        if (aIdx === -1 && bIdx === -1) return 0;
-        if (aIdx === -1) return 1;
-        if (bIdx === -1) return -1;
-        return aIdx - bIdx;
-      });
-    },
-    [
-      safeSectionOrder,
-      safeCustomNames,
-      safeCollapsedSections,
-      learningAlgorithm,
-    ],
-  );
+  const collapseIfLastUnchecked = useCallback((itemId: string) => {
+    const section = organized.find(s => s.items.some(item => item.id === itemId && !item.checked))
+    if (section && section.items.every(item => item.checked || item.id === itemId)) {
+      setCollapsedSections(current => ({ ...current, [section.id]: true }))
+    }
+  }, [organized, setCollapsedSections])
 
-  // Add new section
-  const addSection = useCallback(
-    (name: string) => {
-      if (!name.trim()) return;
-      const sectionId = `section-${Date.now()}`;
-      const titleCaseName = toTitleCase(name);
+  const toggleCollapse = useCallback((id: string) => {
+    setCollapsedSections(current => ({ ...current, [id]: !current?.[id] }))
+  }, [setCollapsedSections])
 
-      setCustomSectionNames((current) => ({
-        ...(current ?? {}),
-        [sectionId]: titleCaseName,
-      }));
+  const renameSection = useCallback((id: string, name: string) => {
+    setNames(current => ({ ...current, [id]: name }))
+  }, [setNames])
 
-      setSectionOrder((current) => [...(current ?? []), sectionId]);
-    },
-    [setCustomSectionNames, setSectionOrder],
-  );
+  const reorderSections = useCallback((next: Section[]) => {
+    setOrder(next.map(section => section.id))
+  }, [setOrder])
 
-  // Rename section
-  const renameSection = useCallback(
-    (sectionId: string, newName: string) => {
-      if (!newName.trim()) return;
-      const titleCaseName = toTitleCase(newName);
+  const moveSection = useCallback((index: number, delta: -1 | 1) => {
+    const target = index + delta
+    if (target < 0 || target >= sections.length) return
+    const next = [...sections]
+    const [moved] = next.splice(index, 1)
+    next.splice(target, 0, moved)
+    reorderSections(next)
+    toast(`${moved.customName || moved.name} moved to position ${target + 1} of ${next.length}`)
+  }, [sections, reorderSections])
 
-      setCustomSectionNames((current) => ({
-        ...(current ?? {}),
-        [sectionId]: titleCaseName,
-      }));
+  const reorganizeList = () => {
+    setOrder([])
+    toast.success(hasLearnedOrder ? 'Using learned order' : 'Using automatic order')
+  }
 
-    },
-    [setCustomSectionNames],
-  );
-
-  // Reorder sections
-  const reorderSections = useCallback(
-    (sectionIds: string[]) => {
-      setSectionOrder(sectionIds);
-    },
-    [setSectionOrder],
-  );
-
-  // Collapse a section
-  const collapseSection = useCallback(
-    (sectionId: string) => {
-      setCollapsedSections((current) => {
-        const next = new Set(current ?? []);
-        next.add(sectionId);
-        return next;
-      });
-    },
-    [setCollapsedSections],
-  );
-
-  // Uncollapse section if all items checked
-  const uncollapseSectionIfNeeded = useCallback(
-    (sectionId: string, sections: Section[]) => {
-      const section = sections.find((s) => s.id === sectionId);
-      if (
-        section &&
-        section.items.length > 0 &&
-        section.items.some((item) => !item.checked)
-      ) {
-        setCollapsedSections((current) => {
-          const next = new Set(current ?? []);
-          next.delete(sectionId);
-          return next;
-        });
-      }
-    },
-    [setCollapsedSections],
-  );
-
-  // Collapse section if all items checked
-  const collapseSectionIfComplete = useCallback(
-    (sectionId: string, sectionItemIds: Set<string>, items: GroceryItem[]) => {
-      const allItemsInSectionChecked = Array.from(sectionItemIds).every(
-        (id) => items.find((item) => item.id === id)?.checked,
-      );
-
-      if (allItemsInSectionChecked) {
-        collapseSection(sectionId);
-      }
-    },
-    [collapseSection],
-  );
+  const toggleOrganizeMode = () => {
+    setFilteredSection(null)
+    setIsOrganizeMode(current => !current)
+  }
 
   return {
-    sections: getSectionsWithItems([], {}),
-    addSection,
-    renameSection,
-    reorderSections,
-    collapseSection,
-    uncollapseSectionIfNeeded,
-    collapseSectionIfComplete,
-    getSectionsWithItems,
-  };
+    sections, visibleSections, filteredSection, setFilteredSection, isOrganizeMode,
+    toggleOrganizeMode, collapsedSections, toggleCollapse, revealAfterMove, collapseIfLastUnchecked,
+    renameSection, reorderSections, moveSection, reorganizeList, hasManualOrder, hasLearnedOrder,
+  }
 }

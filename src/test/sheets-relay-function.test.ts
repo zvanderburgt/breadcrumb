@@ -169,6 +169,17 @@ describe('sheets relay function', () => {
     expect((init.headers as Record<string, string>).authorization).toBe('Bearer at-1');
   });
 
+  it('preserves both ranges in one batched read', async () => {
+    Object.assign(env(), ENV);
+    const fetchMock = stubGoogle(Response.json({ valueRanges: [{}, {}] }));
+    const ranges = ["'My List'!A1:K", "'Deletions'!A1:C"];
+    const params = new URLSearchParams(ranges.map(range => ['ranges', range]));
+    const response = await relay.default(hit(`v4/spreadsheets/${ENV.SHEET_ID}/values:batchGet?${params}`));
+    expect(response.status).toBe(200);
+    const upstreamUrl = new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
+    expect(upstreamUrl.searchParams.getAll('ranges')).toEqual(ranges);
+  });
+
   it('forwards writes with their body intact', async () => {
     Object.assign(env(), ENV);
     const fetchMock = stubGoogle(new Response(JSON.stringify({}), { status: 200 }));

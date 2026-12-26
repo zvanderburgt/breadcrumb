@@ -6,7 +6,7 @@ import type {
   ShoppingTrip,
   StoreCategory,
 } from "./types";
-import { categorizeItem, getCategoryInfo } from "./category-mapper";
+import { categorizeItem, getCategoryInfo, isStoreCategory } from "./category-mapper";
 
 const BULK_CHECKOFF_WINDOW_MS = 2000;
 const MIN_ITEM_APPEARANCES_FOR_REASSIGNMENT = 2;
@@ -14,147 +14,145 @@ const MIN_RELATIONSHIP_OCCURRENCES = 2;
 const MIN_REASSIGNMENT_SCORE = 0.6;
 const REASSIGNMENT_MARGIN = 1.5;
 
+const DEFAULT_CATEGORY_POSITION: Record<StoreCategory, number> = {
+  produce: 1,
+  bakery: 2,
+  deli: 3,
+  meat: 4,
+  seafood: 5,
+  dairy: 6,
+  frozen: 7,
+  pantry: 8,
+  canned: 9,
+  condiments: 10,
+  snacks: 11,
+  beverages: 12,
+  household: 13,
+  "personal-care": 14,
+  other: 15,
+};
+const SECTION_ORDER = Object.keys(DEFAULT_CATEGORY_POSITION) as StoreCategory[];
+
+// The same key must be used for history, suggestions and neighbor lookups.
+// Short words ("gas") and endings like "swiss" and "hummus" stay intact.
+export function normalizeItemName(name: string): string {
+  const normalized = name.toLowerCase().trim();
+  if (
+    normalized.length > 3 &&
+    normalized.endsWith("s") &&
+    !normalized.endsWith("ss") &&
+    !normalized.endsWith("us")
+  ) {
+    return normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
 export class GroceryLearningAlgorithm {
-  private relationships: Map<string, ItemRelationship[]>;
-  private trips: ShoppingTrip[];
+  private readonly relationships: ItemRelationship[] = [];
+  private readonly neighbors = new Map<string, Map<string, ItemRelationship>>();
+  private readonly trips: ShoppingTrip[];
+  private readonly history = new Map<string, { count: number; totalPosition: number }>();
 
   constructor(
     relationships: ItemRelationship[] = [],
     trips: ShoppingTrip[] = [],
   ) {
-    this.relationships = new Map();
-    relationships.forEach((rel) => {
-      // rel.item1 is already normalized when stored; re-normalizing here
-      // would corrupt keys for names ending in "s" on every import.
-      const key = rel.item1;
-      if (!this.relationships.has(key)) {
-        this.relationships.set(key, []);
-      }
-      this.relationships.get(key)!.push(rel);
-    });
-    this.trips = trips;
-  }
-
-  normalizeItemName(name: string): string {
-    const normalized = name.toLowerCase().trim();
-    // Strip a plural "s" only when it is safe: short words ("gas") and
-    // words ending in "ss"/"us" ("swiss", "hummus") must stay intact so
-    // the result is idempotent and still matches category keywords.
-    if (
-      normalized.length > 3 &&
-      normalized.endsWith("s") &&
-      !normalized.endsWith("ss") &&
-      !normalized.endsWith("us")
-    ) {
-      return normalized.slice(0, -1);
+    // Both directions point at one owned record, exported once per pair.
+    for (const relationship of relationships) {
+      this.addRelationship({ ...relationship });
     }
-    return normalized;
+    this.trips = [...trips];
+    for (const trip of trips) this.indexTrip(trip);
   }
 
-  recordCheckoff(items: GroceryItem[]): void {
+  private indexTrip(trip: ShoppingTrip): void {
+    // A repeated grocery counts once per trip, at its first pickup position.
+    const seen = new Set<string>();
+    for (const { name, position } of trip.items) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const stats = this.history.get(name) ?? { count: 0, totalPosition: 0 };
+      stats.count++;
+      stats.totalPosition += position;
+      this.history.set(name, stats);
+    }
+  }
+
+  private addRelationship(relationship: ItemRelationship): void {
+    const { item1, item2 } = relationship;
+    this.relationships.push(relationship);
+    for (const [name, neighbor] of [[item1, item2], [item2, item1]]) {
+      const adjacent = this.neighbors.get(name) ?? new Map<string, ItemRelationship>();
+      adjacent.set(neighbor, relationship);
+      this.neighbors.set(name, adjacent);
+    }
+  }
+
+  recordCheckoff(items: GroceryItem[]): boolean {
     const checkedItems = items
       .filter((item) => item.checked && item.checkedAt)
       .sort((a, b) => a.checkedAt! - b.checkedAt!);
 
-    if (checkedItems.length < 2) return;
+    if (checkedItems.length < 2) return false;
 
+    const now = Date.now();
     const trip: ShoppingTrip = {
-      id: `trip-${Date.now()}`,
-      date: Date.now(),
-      items: checkedItems.map((item, index) => ({
-        name: this.normalizeItemName(item.name),
+      id: `trip-${now}`,
+      date: now,
+      items: checkedItems.map((item, position) => ({
+        name: normalizeItemName(item.name),
         checkedAt: item.checkedAt!,
-        position: index,
+        position,
       })),
     };
 
-    // Guard against duplicate recording when multiple UI paths submit
-    // the same completed list snapshot.
-    if (this.isDuplicateOfMostRecentTrip(trip)) {
-      return;
-    }
+    if (this.isDuplicateOfMostRecentTrip(trip)) return false;
 
     this.trips.push(trip);
+    this.indexTrip(trip);
 
-    for (let i = 0; i < checkedItems.length - 1; i++) {
-      const item1 = checkedItems[i];
-      const item2 = checkedItems[i + 1];
-
-      const burstSize = this.getBurstSize(checkedItems, item1.checkedAt!);
-      if (burstSize >= 6) {
-        continue;
+    // Pickups are sorted. Slide both inclusive time boundaries forward instead
+    // of filtering the entire trip for every pair of neighboring groceries.
+    let start = 0;
+    let end = 0;
+    for (let i = 0; i < trip.items.length - 1; i++) {
+      const { name, checkedAt } = trip.items[i];
+      while (trip.items[start].checkedAt < checkedAt - BULK_CHECKOFF_WINDOW_MS) start++;
+      while (end < trip.items.length && trip.items[end].checkedAt <= checkedAt + BULK_CHECKOFF_WINDOW_MS) end++;
+      const burstSize = end - start;
+      if (burstSize < 6) {
+        this.updateRelationship(name, trip.items[i + 1].name, 1 / burstSize);
       }
-
-      const burstPenalty = burstSize > 1 ? 1 / burstSize : 1;
-      this.updateRelationship(item1.name, item2.name, burstPenalty);
     }
+    return true;
   }
 
   private isDuplicateOfMostRecentTrip(nextTrip: ShoppingTrip): boolean {
     const lastTrip = this.trips[this.trips.length - 1];
-    if (!lastTrip) {
-      return false;
-    }
+    if (!lastTrip || lastTrip.items.length !== nextTrip.items.length) return false;
 
-    if (lastTrip.items.length !== nextTrip.items.length) {
-      return false;
-    }
-
-    for (let i = 0; i < nextTrip.items.length; i++) {
-      const prev = lastTrip.items[i];
-      const curr = nextTrip.items[i];
-      if (
-        prev.name !== curr.name ||
-        prev.checkedAt !== curr.checkedAt ||
-        prev.position !== curr.position
-      ) {
-        return false;
-      }
-    }
-
-    return true;
-  }
-
-  private getBurstSize(items: GroceryItem[], timestamp: number): number {
-    return items.filter(
-      (item) =>
-        item.checkedAt !== undefined &&
-        Math.abs(item.checkedAt - timestamp) <= BULK_CHECKOFF_WINDOW_MS,
-    ).length;
+    return nextTrip.items.every(({ name, checkedAt, position }, index) => {
+      const prev = lastTrip.items[index];
+      return prev.name === name && prev.checkedAt === checkedAt && prev.position === position;
+    });
   }
 
   private updateRelationship(
     name1: string,
     name2: string,
-    weightMultiplier = 1,
+    weightMultiplier: number,
   ): void {
-    if (weightMultiplier <= 0) {
-      return;
-    }
+    if (name1 === name2) return;
 
-    const normalized1 = this.normalizeItemName(name1);
-    const normalized2 = this.normalizeItemName(name2);
-
-    if (normalized1 === normalized2) {
-      return;
-    }
-
-    const [item1, item2] = [normalized1, normalized2].sort();
-
-    if (!this.relationships.has(item1)) {
-      this.relationships.set(item1, []);
-    }
-
-    const existing = this.relationships
-      .get(item1)!
-      .find((rel) => rel.item2 === item2);
-
+    const existing = this.neighbors.get(name1)?.get(name2);
     if (existing) {
       existing.strength = existing.strength * 0.75 + weightMultiplier * 0.25;
       existing.lastUpdated = Date.now();
       existing.coOccurrences = (existing.coOccurrences ?? 1) + 1;
     } else {
-      this.relationships.get(item1)!.push({
+      const [item1, item2] = [name1, name2].sort();
+      this.addRelationship({
         item1,
         item2,
         strength: weightMultiplier * 0.6,
@@ -164,102 +162,50 @@ export class GroceryLearningAlgorithm {
     }
   }
 
-  async organizeList(
-    items: GroceryItem[],
-    learnedBrands?: LearnedBrand[],
-    itemCategoryHints?: Record<string, StoreCategory>,
-  ): Promise<Section[]> {
-    if (items.length === 0) return [];
-
-    return this.organizeListByCategoriesWithLearning(
-      items,
-      learnedBrands,
-      itemCategoryHints,
-    );
-  }
-
-  private organizeListByCategoriesWithLearning(
+  organizeList(
     items: GroceryItem[],
     learnedBrands?: LearnedBrand[],
     itemCategoryHints?: Record<string, StoreCategory>,
   ): Section[] {
+    if (items.length === 0) return [];
+
     const categorizedItems = new Map<StoreCategory, GroceryItem[]>();
-    // Keyed by normalized name: only used to look up a neighbour's category.
+    // Only neighbor lookups use the shared name. "Orange" and "Oranges"
+    // normalize alike but can carry different explicit categories.
     const baseCategoryByItem = new Map<string, StoreCategory>();
-    // Keyed by item: 'Orange' and 'Oranges' normalize alike but can carry
-    // different explicit categories.
-    const baseCategoryById = new Map<string, StoreCategory>();
-    const lockedItemIds = new Set<string>();
-
-    for (const item of items) {
-      const normalizedName = this.normalizeItemName(item.name);
-      const lockedCategory =
-        (item.category as StoreCategory | undefined) ??
-        this.getHintedCategory(item.name, itemCategoryHints);
-      const baseCategory =
-        lockedCategory ?? categorizeItem(item.name, learnedBrands);
-
-      if (lockedCategory) lockedItemIds.add(item.id);
-      baseCategoryById.set(item.id, baseCategory);
+    const placements = items.map((item) => {
+      const normalizedName = normalizeItemName(item.name);
+      // Sheet cells and restored hints may not be valid section IDs.
+      const exactHint = itemCategoryHints?.[item.name.toLowerCase().trim()];
+      const hint = isStoreCategory(exactHint) ? exactHint : itemCategoryHints?.[normalizedName];
+      const override = isStoreCategory(item.category) ? item.category : hint;
+      const locked = isStoreCategory(override);
+      const baseCategory = locked ? override : categorizeItem(item.name, learnedBrands);
       baseCategoryByItem.set(normalizedName, baseCategory);
-    }
+      return { item, normalizedName, baseCategory, locked };
+    });
 
-    for (const item of items) {
-      const normalizedName = this.normalizeItemName(item.name);
-      const baseCategory = baseCategoryById.get(item.id)!;
-
-      const category = lockedItemIds.has(item.id)
+    for (const { item, normalizedName, baseCategory, locked } of placements) {
+      const category = locked
         ? baseCategory
-        : this.getLearnedCategory(
-            normalizedName,
-            baseCategory,
-            baseCategoryByItem,
-          );
-
-      if (!categorizedItems.has(category)) {
-        categorizedItems.set(category, []);
-      }
-      categorizedItems.get(category)!.push(item);
+        : this.getLearnedCategory(normalizedName, baseCategory, baseCategoryByItem);
+      const group = categorizedItems.get(category) ?? [];
+      group.push(item);
+      categorizedItems.set(category, group);
     }
-
-    const sectionOrder: StoreCategory[] = [
-      "produce",
-      "bakery",
-      "deli",
-      "meat",
-      "seafood",
-      "dairy",
-      "frozen",
-      "pantry",
-      "canned",
-      "condiments",
-      "snacks",
-      "beverages",
-      "household",
-      "personal-care",
-      "other",
-    ];
 
     const sections: Section[] = [];
-
-    for (const category of sectionOrder) {
+    for (const category of SECTION_ORDER) {
       const categoryItems = categorizedItems.get(category);
-      if (!categoryItems || categoryItems.length === 0) continue;
+      if (!categoryItems) continue;
 
       const categoryInfo = getCategoryInfo(category);
-      const avgPos = this.getAverageCategoryPosition(category, categoryItems);
-      const confidence = this.calculateCategoryConfidence(
-        category,
-        categoryItems,
-      );
-
       sections.push({
         id: category,
         name: categoryInfo.name,
         icon: categoryInfo.icon,
         items: this.sortItemsWithinSection(categoryItems),
-        averagePosition: avgPos,
-        confidence,
+        ...this.getSectionStats(category, categoryItems),
         isLearned: false,
       });
     }
@@ -271,50 +217,20 @@ export class GroceryLearningAlgorithm {
     return sections;
   }
 
-  private getHintedCategory(
-    itemName: string,
-    itemCategoryHints?: Record<string, StoreCategory>,
-  ): StoreCategory | undefined {
-    if (!itemCategoryHints) {
-      return undefined;
-    }
-
-    const raw = itemName.toLowerCase().trim();
-    return (
-      itemCategoryHints[raw] ??
-      itemCategoryHints[this.normalizeItemName(itemName)]
-    );
-  }
-
   private getLearnedCategory(
     normalizedItemName: string,
     baseCategory: StoreCategory,
     baseCategoryByItem: Map<string, StoreCategory>,
   ): StoreCategory {
-    if (this.trips.length < 2) {
-      return baseCategory;
-    }
+    const count = this.history.get(normalizedItemName)?.count ?? 0;
+    if (count < MIN_ITEM_APPEARANCES_FOR_REASSIGNMENT) return baseCategory;
 
-    if (
-      this.getItemAppearanceCount(normalizedItemName) <
-      MIN_ITEM_APPEARANCES_FOR_REASSIGNMENT
-    ) {
-      return baseCategory;
-    }
-
-    const relationships = this.getRelationshipsForItem(
-      normalizedItemName,
-    ).filter((rel) => (rel.coOccurrences ?? 1) >= MIN_RELATIONSHIP_OCCURRENCES);
-
-    if (relationships.length === 0) {
-      return baseCategory;
-    }
+    const neighbors = this.neighbors.get(normalizedItemName);
+    if (!neighbors) return baseCategory;
 
     const affinityByCategory = new Map<StoreCategory, number>();
-
-    for (const rel of relationships) {
-      const neighborName =
-        rel.item1 === normalizedItemName ? rel.item2 : rel.item1;
+    for (const [neighborName, rel] of neighbors) {
+      if ((rel.coOccurrences ?? 1) < MIN_RELATIONSHIP_OCCURRENCES) continue;
       const neighborCategory =
         baseCategoryByItem.get(neighborName) ??
         this.categorizeNormalizedName(neighborName);
@@ -336,14 +252,7 @@ export class GroceryLearningAlgorithm {
       }
     }
 
-    if (topCategory === baseCategory) {
-      return baseCategory;
-    }
-
-    if (topScore < MIN_REASSIGNMENT_SCORE) {
-      return baseCategory;
-    }
-
+    if (topScore < MIN_REASSIGNMENT_SCORE) return baseCategory;
     const baseScore = affinityByCategory.get(baseCategory) ?? 0;
     if (baseScore > 0 && topScore < baseScore * REASSIGNMENT_MARGIN) {
       return baseCategory;
@@ -362,34 +271,6 @@ export class GroceryLearningAlgorithm {
     return categorizeItem(`${name}s`);
   }
 
-  private getRelationshipsForItem(itemName: string): ItemRelationship[] {
-    const normalized = this.normalizeItemName(itemName);
-    const matches: ItemRelationship[] = [];
-
-    for (const rels of this.relationships.values()) {
-      for (const rel of rels) {
-        if (rel.item1 === normalized || rel.item2 === normalized) {
-          matches.push(rel);
-        }
-      }
-    }
-
-    return matches;
-  }
-
-  private getItemAppearanceCount(itemName: string): number {
-    const normalized = this.normalizeItemName(itemName);
-    let count = 0;
-
-    for (const trip of this.trips) {
-      if (trip.items.some((ti) => ti.name === normalized)) {
-        count++;
-      }
-    }
-
-    return count;
-  }
-
   private sortItemsWithinSection(items: GroceryItem[]): GroceryItem[] {
     const unchecked = items.filter((item) => !item.checked);
     const checked = items.filter((item) => item.checked);
@@ -401,105 +282,45 @@ export class GroceryLearningAlgorithm {
       ];
     }
 
-    const sortedUnchecked = unchecked.sort((a, b) => {
+    unchecked.sort((a, b) => {
       const posA = this.getItemAveragePosition(a.name);
       const posB = this.getItemAveragePosition(b.name);
-
-      if (posA === posB) {
-        return a.name.localeCompare(b.name);
-      }
-
-      return posA - posB;
+      return posA - posB || a.name.localeCompare(b.name);
     });
 
-    return [...sortedUnchecked, ...checked];
+    return [...unchecked, ...checked];
   }
 
   private getItemAveragePosition(itemName: string): number {
-    const normalized = this.normalizeItemName(itemName);
-    const positions: number[] = [];
-
-    for (const trip of this.trips) {
-      const tripItem = trip.items.find((ti) => ti.name === normalized);
-      if (tripItem) {
-        positions.push(tripItem.position);
-      }
-    }
-
-    if (positions.length === 0) return 999;
-    return positions.reduce((sum, pos) => sum + pos, 0) / positions.length;
+    const stats = this.history.get(normalizeItemName(itemName));
+    return stats ? stats.totalPosition / stats.count : 999;
   }
 
-  private getAverageCategoryPosition(
-    category: StoreCategory,
-    items: GroceryItem[],
-  ): number {
+  private getSectionStats(category: StoreCategory, items: GroceryItem[]) {
     let totalPosition = 0;
     let count = 0;
-
+    let repeatItems = 0;
     for (const item of items) {
-      const pos = this.getItemAveragePosition(item.name);
-      if (pos < 999) {
-        totalPosition += pos;
+      const stats = this.history.get(normalizeItemName(item.name));
+      if (!stats) continue;
+      const position = stats.totalPosition / stats.count;
+      if (position < 999) {
+        totalPosition += position;
         count++;
       }
+      if (stats.count >= 2) repeatItems++;
     }
 
-    return count > 0
-      ? totalPosition / count
-      : this.getDefaultCategoryPosition(category);
-  }
-
-  private getDefaultCategoryPosition(category: StoreCategory): number {
-    const defaultOrder: Record<StoreCategory, number> = {
-      produce: 1,
-      bakery: 2,
-      deli: 3,
-      meat: 4,
-      seafood: 5,
-      dairy: 6,
-      frozen: 7,
-      pantry: 8,
-      canned: 9,
-      condiments: 10,
-      snacks: 11,
-      beverages: 12,
-      household: 13,
-      "personal-care": 14,
-      other: 15,
+    return {
+      averagePosition: count ? totalPosition / count : DEFAULT_CATEGORY_POSITION[category],
+      confidence: 0.3 + (repeatItems / items.length) * 0.7,
     };
-
-    return defaultOrder[category] || 999;
-  }
-
-  private calculateCategoryConfidence(
-    category: StoreCategory,
-    items: GroceryItem[],
-  ): number {
-    if (this.trips.length < 2) return 0.3;
-
-    let hasHistory = 0;
-    for (const item of items) {
-      const normalized = this.normalizeItemName(item.name);
-      const inTrips = this.trips.filter((trip) =>
-        trip.items.some((ti) => ti.name === normalized),
-      ).length;
-
-      if (inTrips >= 2) hasHistory++;
-    }
-
-    const ratio = hasHistory / items.length;
-    return Math.min(1, 0.3 + ratio * 0.7);
   }
 
   exportData() {
-    const allRelationships: ItemRelationship[] = [];
-    for (const rels of this.relationships.values()) {
-      allRelationships.push(...rels);
-    }
     return {
-      relationships: allRelationships,
-      trips: this.trips,
+      relationships: this.relationships.map((relationship) => ({ ...relationship })),
+      trips: [...this.trips],
     };
   }
 }

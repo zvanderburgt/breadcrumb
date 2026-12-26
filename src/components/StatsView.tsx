@@ -30,8 +30,8 @@ export function StatsView({ onBack }: StatsViewProps) {
   const [trips] = useLocalStorage<ShoppingTrip[]>('shopping-trips', [])
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null)
 
-  const safeRelationships = relationships ?? []
-  const safeTrips = trips ?? []
+  const safeRelationships = useMemo(() => relationships ?? [], [relationships])
+  const safeTrips = useMemo(() => trips ?? [], [trips])
 
   const stats = useMemo(() => {
     const totalTrips = safeTrips.length

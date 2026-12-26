@@ -187,7 +187,7 @@ export const GrocerySection = memo(function GrocerySection({
             </h2>
 
             {section.isLearned && (
-              <Badge variant="secondary" className="shrink-0 gap-1 text-xs bg-accent/10 text-accent-foreground border-accent/30 px-1.5 py-0">
+              <Badge variant="secondary" className="shrink-0 gap-1 text-xs bg-accent/10 text-foreground border-accent/30 px-1.5 py-0">
                 <Sparkle weight="fill" className="h-2.5 w-2.5" />
                 Smart
               </Badge>

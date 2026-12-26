@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 
@@ -25,6 +25,20 @@ describe("useLocalStorage", () => {
       result.current[1]([1, 2, 3]);
     });
     expect(result.current[0]).toEqual([1, 2, 3]);
+  });
+
+  it("skips persistence when an updater keeps the current snapshot", () => {
+    const { result } = renderHook(() => useLocalStorage<number[]>("list", []));
+    const write = vi.spyOn(localStorage, "setItem");
+    try {
+      act(() => result.current[1]([1, 2]));
+      const snapshot = result.current[0];
+      act(() => result.current[1]((previous) => previous ?? []));
+      expect(result.current[0]).toBe(snapshot);
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it("supports functional updates", () => {

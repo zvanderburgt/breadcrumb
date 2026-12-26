@@ -149,3 +149,39 @@ describe('createSheetsApi', () => {
     expect(String(url)).toBe(`${BASE}/sheet-1/values/${encodeURIComponent("'My List'!A2:K")}?valueRenderOption=UNFORMATTED_VALUE&majorDimension=ROWS`);
   });
 });
+
+describe('batched reads and append safety', () => {
+  it('reads ordered ranges with escaped names and retains empty tables', async () => {
+    const { api, fetchImpl } = makeApi(() => jsonResponse(200, {
+      valueRanges: [{ values: [['milk', 'Milk']] }, {}],
+    }));
+    const ranges = ["'My & Your List'!A1:K", "'Deletions'!A1:C"];
+    expect(await api.batchGetValues('sheet', ranges)).toEqual([[['milk', 'Milk']], []]);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const url = new URL(fetchImpl.mock.calls[0][0]);
+    expect(url.pathname).toBe('/v4/spreadsheets/sheet/values:batchGet');
+    expect(url.searchParams.getAll('ranges')).toEqual(ranges);
+    expect(url.searchParams.get('valueRenderOption')).toBe('UNFORMATTED_VALUE');
+  });
+
+  it('rejects partial snapshots instead of treating a missing tab as empty', async () => {
+    const { api } = makeApi(() => jsonResponse(200, { valueRanges: [{}] }));
+    await expect(api.batchGetValues('sheet', ['items', 'deletions'])).rejects.toThrow('Incomplete');
+  });
+
+  it.each(['network', 'server'])('does not replay an append after an ambiguous %s failure', async failure => {
+    const { api, fetchImpl } = makeApi(() => {
+      if (failure === 'network') throw new Error('Lost response');
+      return jsonResponse(503, {});
+    });
+    await expect(api.appendValues('sheet', 'items', [['milk']])).rejects.toMatchObject({ kind: failure });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
+  it('retries an append after an explicit quota rejection', async () => {
+    let attempts = 0;
+    const { api, fetchImpl } = makeApi(() => jsonResponse(++attempts === 1 ? 429 : 200, {}));
+    await api.appendValues('sheet', 'items', [['milk']]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import userEvent from '@testing-library/user-event'
 
 vi.mock('@/hooks/use-google-sheets-sync', () => ({
@@ -40,22 +41,31 @@ vi.mock('@/hooks/use-pwa-install', () => ({
   }),
 }))
 
+let speak: (text: string) => void
 vi.mock('@/hooks/use-voice-input', () => ({
-  useVoiceInput: () => ({
-    isListening: false,
-    isSupported: false,
-    transcript: '',
-    startListening: vi.fn(),
-    stopListening: vi.fn(),
-    toggleListening: vi.fn(),
-  }),
+  useVoiceInput: ({ onResult }: { onResult: typeof speak }) => {
+    speak = onResult
+    return { isListening: false, isSupported: true, toggleListening: vi.fn() }
+  },
 }))
 
-vi.mock('@/hooks/use-voice-commands', () => ({
-  useVoiceCommands: () => ({
-    processTranscript: vi.fn(),
-  }),
+const { renderRow, loadScanner } = vi.hoisted(() => ({
+  renderRow: vi.fn(),
+  loadScanner: vi.fn(),
 }))
+vi.mock('@/components/GroceryItemComponent', async importOriginal => {
+  const { GroceryItemComponent: Row } = await importOriginal<typeof import('@/components/GroceryItemComponent')>()
+  return {
+    GroceryItemComponent: (props: ComponentProps<typeof Row>) => {
+      renderRow()
+      return <Row {...props} />
+    },
+  }
+})
+vi.mock('@/components/UnifiedScanDialog', () => {
+  loadScanner()
+  return { UnifiedScanDialog: () => <div>Camera started</div> }
+})
 
 import App from '@/App'
 
@@ -133,6 +143,37 @@ describe('App checked-state rendering', () => {
 })
 
 describe('Shopping flow', () => {
+  it('keeps the list still while typing and loads the camera only when requested', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem('grocery-items', JSON.stringify([{ id: 'bread', name: 'Bread', checked: false, addedAt: 1 }]))
+    render(<App />)
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Bread' })).toBeVisible())
+    expect(renderRow).toHaveBeenCalled()
+    renderRow.mockClear()
+    await user.type(screen.getByRole('textbox', { name: 'Add grocery item' }), 'eggs')
+    expect(renderRow).not.toHaveBeenCalled()
+    expect(loadScanner).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Open tools' }))
+    await user.click(screen.getByRole('button', { name: 'Scan with camera' }))
+    expect(await screen.findByText('Camera started')).toBeVisible()
+    expect(loadScanner).toHaveBeenCalledOnce()
+  })
+
+  it('uses the pending row for voice quantity changes and the checked row for uncheck', () => {
+    localStorage.setItem('grocery-items', JSON.stringify([
+      { id: 'old', name: 'Milk', checked: true, addedAt: 1 },
+      { id: 'new', name: 'Milk', checked: false, addedAt: 2 },
+    ]))
+    render(<App />)
+    act(() => speak('increase milk by 2'))
+    expect(screen.getByRole('checkbox', { name: 'Milk, quantity 3' })).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Milk' })).toBeChecked()
+    act(() => speak('uncheck milk'))
+    expect(screen.getByRole('checkbox', { name: 'Milk' })).not.toBeChecked()
+    act(() => speak('check milk'))
+    expect(screen.getByRole('checkbox', { name: 'Milk' })).toBeChecked()
+  })
+
   it('starts with entry, ignores empty Enter and keeps unfamiliar items without a modal', async () => {
     const user = userEvent.setup()
     render(<App />)

@@ -260,7 +260,6 @@ function requestTokenFromGis(options: { timeoutMs?: number } = {}): Promise<stri
     // promise pending forever, which kept the sync lock closed. Time it out and
     // hand the caller a recoverable AuthRequiredError instead.
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const settle = (finish: () => void) => {
       if (settled) return;
@@ -271,7 +270,7 @@ function requestTokenFromGis(options: { timeoutMs?: number } = {}): Promise<stri
       finish();
     };
 
-    timer = setTimeout(() => {
+    const timer = setTimeout(() => {
       settle(() =>
         reject(new AuthRequiredError('Google sign-in did not respond. Reconnect to try again.'))
       );

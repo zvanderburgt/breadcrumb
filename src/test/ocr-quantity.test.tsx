@@ -57,7 +57,6 @@ describe('OCR quantity round-trip', () => {
         onClose={vi.fn()}
         onProductScanned={vi.fn()}
         onItemsExtracted={onItemsExtracted}
-        learnedBrands={[]}
       />,
     )
 

@@ -19,7 +19,6 @@ import {
   DEVICE_SESSION_KEY,
   exchangeDeviceCode,
   getDeviceSession,
-  setDeviceSession,
 } from '@/lib/device-auth';
 
 function jsonResponse(body: unknown, status = 200): Response {

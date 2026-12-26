@@ -1,6 +1,6 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import * as Accordion from '@radix-ui/react-accordion'
-import { SlidersHorizontal, Scan, Database, Wrench, CaretRight } from '@phosphor-icons/react'
+import { SlidersHorizontal, Scan, Database, Wrench, CaretRight, WifiHigh } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -12,9 +12,9 @@ import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { BackupRestore } from '@/components/BackupRestore'
-import { GearSix, Download, Trash, ArrowClockwise, Heart, GraduationCap, ChartBar, Lightbulb, Link, CaretDown, CaretUp, Mailbox, Copy, WarningCircle, CheckCircle, SpinnerBall, Question, CloudArrowUp } from '@phosphor-icons/react'
+import { GearSix, Download, Trash, Heart, GraduationCap, ChartBar, Lightbulb, Link, CaretDown, WarningCircle, CheckCircle, SpinnerBall, Question, CloudArrowUp } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { getOpenRouterApiKey, setOpenRouterApiKey, clearOpenRouterApiKey, hasOpenRouterApiKey, getSelectedOpenRouterModel, setSelectedOpenRouterModel, validateOpenRouterModel, getAvailableOpenRouterModels, getAutoSelectModel, setAutoSelectModel, type ModelValidationResult, type OpenRouterModel } from '@/lib/ocr-openrouter'
+import { getOpenRouterApiKey, setOpenRouterApiKey, clearOpenRouterApiKey, getSelectedOpenRouterModel, setSelectedOpenRouterModel, validateOpenRouterModel, getAvailableOpenRouterModels, getAutoSelectModel, setAutoSelectModel, type ModelValidationResult, type OpenRouterModel } from '@/lib/ocr-openrouter'
 import { OCR_PROVIDERS, getOcrProvider, getOcrProviderLabel, isOcrProviderConfigured, setOcrProvider, type OcrProvider } from '@/lib/ocr-provider'
 import { DEFAULT_OPENCODE_ENDPOINT, allowOpenCodeModel, clearOpenCodeApiKey, getOpenCodeCatalog, getOpenCodeApiKey, getOpenCodeEndpoint, getSelectedOpenCodeModel, setOpenCodeApiKey, setOpenCodeEndpoint, setSelectedOpenCodeModel, validateOpenCodeModel, type OpenCodeModel, type OpenCodeModelValidation } from '@/lib/ocr-opencode'
 
@@ -64,19 +64,6 @@ function formatBytes(bytes: number): string {
   const sizes = ['B', 'KB', 'MB', 'GB']
   const i = Math.floor(Math.log(bytes) / Math.log(k))
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + ' ' + sizes[i]
-}
-
-function formatTime(ms: number): string {
-  const date = new Date(ms)
-  const now = new Date()
-  const diff = now.getTime() - ms
-
-  if (diff < 60000) return 'Just now'
-  if (diff < 3600000) return Math.floor(diff / 60000) + 'm ago'
-  if (diff < 86400000) return Math.floor(diff / 3600000) + 'h ago'
-  if (diff < 2592000000) return Math.floor(diff / 86400000) + 'd ago'
-
-  return date.toLocaleDateString()
 }
 
 function SettingsGroup({ value, title, detail, icon, children }: {
@@ -487,12 +474,12 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                     {OCR_PROVIDERS.find((provider) => provider.id === ocrProvider)?.description}
                   </p>
 
-                  <div className="p-4 rounded-lg border-2 border-blue-500 bg-blue-50 dark:bg-blue-950/30">
+                  <div className="p-4 rounded-lg border border-blue/40 bg-card text-card-foreground">
                     <div className="flex items-start gap-3">
-                      <CloudArrowUp size={24} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" weight="duotone" />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <Badge className="bg-blue-600 text-white text-xs">
+                      <CloudArrowUp size={24} className="text-blue shrink-0 mt-0.5" weight="duotone" />
+                      <div className="flex-1 min-w-0 wrap-anywhere">
+                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                          <Badge className="bg-blue/10 text-blue text-xs">
                             <CheckCircle size={12} className="mr-1" weight="fill" />
                             Cloud OCR
                           </Badge>
@@ -503,7 +490,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                             </Badge>
                           )}
                           {isCloudMode && !isCheckingActiveModel && activeModelCheck?.valid && (
-                            <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-700 dark:text-emerald-400">
+                            <Badge variant="outline" className="text-xs border-primary/50 text-primary">
                               <CheckCircle size={12} className="mr-1" />
                               Model verified
                             </Badge>
@@ -526,9 +513,9 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                             : 'Add an API key below to enable OCR'}
                         </div>
                         <div className="flex flex-wrap gap-1 text-xs">
-                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ Best accuracy</Badge>
-                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✓ No download</Badge>
-                          <Badge variant="outline" className="bg-white/50 dark:bg-black/20">✗ Needs internet</Badge>
+                          <Badge variant="outline" className="bg-muted"><CheckCircle aria-hidden="true" />Best accuracy</Badge>
+                          <Badge variant="outline" className="bg-muted"><CheckCircle aria-hidden="true" />No download</Badge>
+                          <Badge variant="outline" className="bg-muted"><WifiHigh aria-hidden="true" />Needs internet</Badge>
                         </div>
                       </div>
                     </div>
@@ -678,7 +665,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                         className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 ${
                           modelCheck && !isCheckingModel
                             ? modelCheck.valid
-                              ? 'border-emerald-500'
+                              ? 'border-primary'
                               : 'border-destructive'
                             : 'border-input'
                         }`}
@@ -690,7 +677,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                               <SpinnerBall size={12} className="animate-spin" /> Checking against OpenRouter…
                             </span>
                           ) : modelCheck?.valid ? (
-                            <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                            <span className="text-primary flex items-center gap-1">
                               <CheckCircle size={12} /> {modelCheck.reason ?? 'Valid vision model'}
                             </span>
                           ) : modelCheck ? (
@@ -848,7 +835,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                         className={`flex h-9 w-full rounded-md border bg-transparent px-3 py-1 text-xs shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-11 ${
                           openCodeCheck && !isCheckingOpenCodeModel
                             ? openCodeCheck.valid
-                              ? 'border-emerald-500'
+                              ? 'border-primary'
                               : 'border-destructive'
                             : 'border-input'
                         }`}
@@ -859,7 +846,7 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                             <SpinnerBall size={12} className="animate-spin" /> Checking against OpenCode…
                           </span>
                         ) : openCodeCheck?.valid ? (
-                          <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                          <span className="text-primary flex items-center gap-1">
                             <CheckCircle size={12} /> {openCodeCheck.reason ?? 'Valid vision model'}
                           </span>
                         ) : openCodeCheck ? (

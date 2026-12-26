@@ -4,10 +4,9 @@ import { ShoppingCart, Brain, TrendUp } from '@phosphor-icons/react'
 
 interface StatsCardProps {
   tripCount: number
-  itemsLearned: number
 }
 
-export function StatsCard({ tripCount, itemsLearned }: StatsCardProps) {
+export function StatsCard({ tripCount }: StatsCardProps) {
   if (tripCount === 0) return null
   
   return (

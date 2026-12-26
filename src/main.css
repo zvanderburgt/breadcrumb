@@ -1,7 +1,16 @@
 @import 'tailwindcss';
 @import "tw-animate-css";
 
-@custom-variant dark (&:is(.dark *));
+/* Keep dark: utilities in sync with both ways the palette is applied below. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    @slot;
+  }
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+}
+
 /*
   NOTE: this variant only *adds* declarations that nothing else sets. Using it
   to override a base utility (`py-2 coarse:py-3`, `text-sm coarse:text-lg`) does

@@ -276,7 +276,7 @@ function extractIngredientsFromRegex(
     // <li> items with quantity + unit + ingredient
     /<li[^>]*>(.*?)<\/li>/gi,
     // Lines that look like ingredients
-    /^([^:]{0,50}:)?\s*([\d.\/]+)\s*([a-z]+)?\s+(.+?)$/gim,
+    /^([^:]{0,50}:)?\s*([\d./]+)\s*([a-z]+)?\s+(.+?)$/gim,
   ];
 
   for (const pattern of patterns) {

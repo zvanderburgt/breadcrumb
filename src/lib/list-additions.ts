@@ -1,6 +1,7 @@
 import type { GroceryItem, SavedRecipe, StoreCategory } from './types'
 import { createNewItemWithSync, prepareItemForMutation } from './item-mutations'
 import { normalizeItemKey, sanitizeInput, toTitleCase } from './utils'
+import { isStoreCategory } from './category-mapper'
 
 type Addition = SavedRecipe['ingredients'][number]
 
@@ -20,7 +21,7 @@ function formatAmount(value: number) {
 export function prepareAdditions(
   entries: Addition[],
   userId: string,
-  inferCategory: (name: string) => StoreCategory,
+  categoryHints?: Record<string, StoreCategory>,
 ): GroceryItem[] {
   const additions: GroceryItem[] = []
   for (const entry of entries) {
@@ -30,12 +31,14 @@ export function prepareAdditions(
     const measured = unit !== '' || !Number.isInteger(entry.quantity)
     const label = unit === 'cup' && entry.quantity > 1 ? 'cups' : unit
     const amount = [formatAmount(entry.quantity), label].filter(Boolean).join(' ')
-    const category = inferCategory(name)
+    // A saved category locks this row on every device. Only persist explicit
+    // corrections so automatically classified items can follow learned routes.
+    const category = categoryHints?.[normalizeItemKey(name)]
     additions.push(createNewItemWithSync({
       name: toTitleCase(name) + (measured ? ` (${amount})` : ''),
       quantity: measured ? 1 : entry.quantity,
       checked: false,
-      category: category === 'other' ? undefined : category,
+      category: isStoreCategory(category) ? category : undefined,
     }, userId))
   }
   return additions

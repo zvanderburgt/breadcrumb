@@ -2,12 +2,6 @@
 // This is a curated sample of common UPC/EAN barcodes
 // For production, this can be populated from GS1 data or open barcode databases
 
-interface BarcodeEntry {
-  code: string;
-  name: string;
-  category: string;
-}
-
 const LEARNED_BARCODES_KEY = "learned-barcodes";
 
 // UPC manufacturer prefixes (first 3 digits)

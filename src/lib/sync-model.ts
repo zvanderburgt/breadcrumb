@@ -254,7 +254,7 @@ export function applyDeletions(
     }
   }
 
-  return { items: kept, removed };
+  return { items: removed.length ? kept : items, removed };
 }
 
 export interface MergeOptions {
@@ -265,6 +265,16 @@ export interface MergeResult {
   merged: GroceryItem[];
   /** Number of ids whose fields came from both sides (diagnostics only). */
   conflicts: number;
+}
+
+/** Treat absent and false legacy deletion markers as equivalent on live rows. */
+export function sameItem(a: GroceryItem, b: GroceryItem): boolean {
+  return a === b || (
+    a.id === b.id && a.name === b.name && a.category === b.category && a.quantity === b.quantity &&
+    a.checked === b.checked && a.checkedAt === b.checkedAt && a.addedAt === b.addedAt &&
+    a.updatedAt === b.updatedAt && a.updatedBy === b.updatedBy && a.revivedAt === b.revivedAt &&
+    Boolean(a.isTombstone) === Boolean(b.isTombstone)
+  );
 }
 
 /**
@@ -332,35 +342,38 @@ function mergeOne(local: GroceryItem, remote: GroceryItem, now: number): { item:
   };
 }
 
-/**
- * Merge two live-item lists. No deletions here - callers apply the deletions tab
- * first, so this only resolves field conflicts.
- */
+// Multiple devices may append the same id before either sees the other's
+// write. Reconcile copies by the same clocks used for two-device edits.
+function indexItems(items: GroceryItem[], now: number) {
+  const byId = new Map<string, GroceryItem>();
+  for (const item of items) {
+    const existing = byId.get(item.id);
+    byId.set(item.id, existing ? mergeOne(existing, item, now).item : item);
+  }
+  return byId;
+}
+
+/** Apply deletion records before merging so stale copies cannot override an undo. */
 export function mergeItems(
   localItems: GroceryItem[],
   remoteItems: GroceryItem[],
   options: MergeOptions = {}
 ): MergeResult {
   const now = options.now ?? Date.now();
-  const localMap = new Map(localItems.map((item) => [item.id, item]));
-  const remoteMap = new Map(remoteItems.map((item) => [item.id, item]));
-  const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
-
-  const merged: GroceryItem[] = [];
+  const byId = indexItems(localItems, now);
   let conflicts = 0;
 
-  for (const id of allIds) {
-    const local = localMap.get(id);
-    const remote = remoteMap.get(id);
-
-    if (local && remote) {
+  for (const [id, remote] of indexItems(remoteItems, now)) {
+    const local = byId.get(id);
+    if (local) {
       const result = mergeOne(local, remote, now);
       if (result.conflicted) conflicts += 1;
-      merged.push(result.item);
+      if (!sameItem(local, result.item)) byId.set(id, result.item);
     } else {
-      merged.push((local ?? remote) as GroceryItem);
+      byId.set(id, remote);
     }
   }
 
-  return { merged, conflicts };
+  const unchanged = byId.size === localItems.length && localItems.every(item => byId.get(item.id) === item);
+  return { merged: unchanged ? localItems : [...byId.values()], conflicts };
 }

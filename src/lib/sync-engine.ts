@@ -1,18 +1,9 @@
 /**
  * Google Sheets sync engine.
  *
- * Shape of a sync (two round-trips, no destructive window):
- *   1. read items + deletions in parallel
- *   2. merge (pure, see sync-model.ts)
- *   3. write only the rows that actually changed, in one `values:batchUpdate`;
- *      append genuinely new rows; blank rows for ids that no longer exist
- *   4. append any deletion records the sheet has not seen yet
- *
- * Why this replaced clear-then-rewrite: the old flow cleared `A2:J` and then
- * wrote the whole table back, so the shared sheet was empty between those two
- * calls and a failed write left it destroyed. Now every write touches only the
- * rows it owns, so two devices can sync at the same time without erasing each
- * other, and a no-op sync writes nothing at all.
+ * Read both tabs together, merge by field clock, record deletions before
+ * blanking any rows, then write only changed rows and append new items.
+ * An interrupted sync can safely re-read the sheet and start over.
  *
  * Deletions live in an append-only `Deletions` tab instead of tombstone rows in
  * the item range. That is what makes a bulk clear as durable as a single delete:
@@ -21,7 +12,7 @@
  */
 
 import type { GroceryItem } from './types';
-import type { SheetsApi, SheetMetadata } from './sheets-api';
+import type { SheetsApi, ValuesUpdate } from './sheets-api';
 import {
   DELETION_HEADER,
   ITEM_HEADER,
@@ -158,7 +149,9 @@ export function planItemWrites(
   }
 
   for (const row of remoteRows) {
-    if (targetIds.has(row.item.id)) continue;
+    // Keep the first physical row for each id. mergeItems already combined
+    // every surviving copy before we repair this row and blank duplicates.
+    if (targetIds.has(row.item.id) && byId.get(row.item.id) === row) continue;
     updates.push({ range: itemRowRange(options.sheetName, row.rowNumber), values: [blankRow] });
     clearedRows += 1;
   }
@@ -179,59 +172,46 @@ export interface SyncEngine {
 export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
   const now = deps.now ?? Date.now;
   const deletionsSheetName = deps.deletionsSheetName ?? DEFAULT_DELETIONS_SHEET;
-  let cachedStructure: SheetStructure | null = null;
-  let cachedKey = '';
+  let initialized: SyncEngineConfig | undefined;
 
-  async function loadTitles(): Promise<{ structure: SheetStructure; metadata: SheetMetadata }> {
-    const { sheetId, sheetName } = deps.getConfig();
-    const metadata = await deps.api.getSpreadsheet(sheetId, 'sheets(properties(sheetId,title))');
-    const titles = new Set(
-      (metadata.sheets ?? []).map((sheet) => sheet.properties?.title).filter((title): title is string => !!title)
-    );
-
-    return {
-      metadata,
-      structure: { itemsTab: titles.has(sheetName), deletionsTab: titles.has(deletionsSheetName) },
-    };
+  function isInitialized({ sheetId, sheetName }: SyncEngineConfig) {
+    return initialized?.sheetId === sheetId && initialized.sheetName === sheetName;
   }
 
-  async function writeHeaderIfEmpty(sheet: string, header: readonly string[], lastColumn: string): Promise<void> {
-    const { sheetId } = deps.getConfig();
-    const existing = await deps.api.getValues(sheetId, `${quoteSheetName(sheet)}!A1:${lastColumn}1`);
-    const isEmpty = existing.length === 0 || existing[0].every((cell) => cell === '' || cell === undefined);
-    if (isEmpty) {
-      await deps.api.batchUpdateValues(
-        sheetId,
-        [{ range: `${quoteSheetName(sheet)}!A1:${lastColumn}1`, values: [[...header]] }],
-        { valueInputOption: 'RAW' }
-      );
-      return;
+  async function readTables(config: SyncEngineConfig) {
+    const { sheetId, sheetName } = config;
+    const setup = !isInitialized(config);
+    if (setup) {
+      const metadata = await deps.api.getSpreadsheet(sheetId, 'sheets(properties(title))');
+      const titles = new Set(metadata.sheets?.map(sheet => sheet.properties?.title));
+      const requests = [sheetName, deletionsSheetName]
+        .filter(title => !titles.has(title))
+        .map(title => ({ addSheet: { properties: { title } } }));
+      if (requests.length) await deps.api.batchUpdate(sheetId, requests);
     }
+
+    const ranges = [itemTableRange(sheetName), deletionTableRange(deletionsSheetName)];
+    const tables = await deps.api.batchGetValues(sheetId, ranges);
+    // Reuse this snapshot for the first merge. Only initialize empty headers
+    // on setup. A subsequent missing header must stop the sync for repair.
+    if (setup) {
+      const updates: ValuesUpdate[] = [];
+      [ITEM_HEADER, DELETION_HEADER].forEach((header, index) => {
+        const table = tables[index];
+        if (table[0]?.some(cell => cell !== '' && cell !== undefined)) return;
+        table[0] = [...header];
+        updates.push({ range: ranges[index] + '1', values: [table[0]] });
+      });
+      if (updates.length) await deps.api.batchUpdateValues(sheetId, updates, { valueInputOption: 'RAW' });
+      initialized = { sheetId, sheetName };
+    }
+    return tables;
   }
 
   async function ensureSheets(): Promise<SheetStructure> {
-    const { sheetId, sheetName } = deps.getConfig();
-    const key = `${sheetId}:${sheetName}:${deletionsSheetName}`;
-    if (cachedStructure && cachedKey === key) return cachedStructure;
-
-    const { structure } = await loadTitles();
-    const requests: unknown[] = [];
-    if (!structure.itemsTab) requests.push({ addSheet: { properties: { title: sheetName } } });
-    if (!structure.deletionsTab) requests.push({ addSheet: { properties: { title: deletionsSheetName } } });
-
-    if (requests.length > 0) {
-      await deps.api.batchUpdate(sheetId, requests);
-      const refreshed = await loadTitles();
-      structure.itemsTab = refreshed.structure.itemsTab;
-      structure.deletionsTab = refreshed.structure.deletionsTab;
-    }
-
-    await writeHeaderIfEmpty(sheetName, ITEM_HEADER, ITEM_LAST_COLUMN);
-    await writeHeaderIfEmpty(deletionsSheetName, DELETION_HEADER, DELETION_LAST_COLUMN);
-
-    cachedStructure = structure;
-    cachedKey = key;
-    return structure;
+    const config = deps.getConfig();
+    if (!isInitialized(config)) await readTables(config);
+    return { itemsTab: true, deletionsTab: true };
   }
 
   async function sync(localItems: GroceryItem[], pendingDeletions: DeletionRecord[]): Promise<SyncResult> {
@@ -239,12 +219,7 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
     const timestamp = now();
     const userEmail = deps.getUserEmail();
 
-    await ensureSheets();
-
-    const [[itemHeader, ...itemRows], [deletionHeader, ...deletionRows]] = await Promise.all([
-      deps.api.getValues(sheetId, `${quoteSheetName(sheetName)}!A1:${ITEM_LAST_COLUMN}`),
-      deps.api.getValues(sheetId, `${quoteSheetName(deletionsSheetName)}!A1:${DELETION_LAST_COLUMN}`),
-    ]);
+    const [[itemHeader, ...itemRows], [deletionHeader, ...deletionRows]] = await readTables({ sheetId, sheetName });
 
     // Validate the same snapshot we plan writes against, even after setup is cached.
     validateHeader(sheetName, itemHeader, ITEM_HEADER, 9);
@@ -279,22 +254,24 @@ export function createSyncEngine(deps: SyncEngineDeps): SyncEngine {
       staleRowNumbers,
     });
 
+    // A legacy tombstone may be the only copy of a deletion. Record it
+    // durably before removing that evidence, even across a failed request.
+    const recorded = dedupeDeletions(remoteDeletions);
+    const deletionsToAppend = [...dedupeDeletions([...pendingDeletions, ...legacyTombstones]).values()]
+      .filter((record) => record.deletedAt > (recorded.get(record.id)?.deletedAt ?? -1))
+      .map(deletionToRow);
+
+    if (deletionsToAppend.length > 0) {
+      await deps.api.appendValues(sheetId, deletionTableRange(deletionsSheetName), deletionsToAppend, {
+        valueInputOption: 'RAW',
+      });
+    }
+
     if (plan.updates.length > 0) {
       await deps.api.batchUpdateValues(sheetId, plan.updates, { valueInputOption: 'RAW' });
     }
     if (plan.appends.length > 0) {
       await deps.api.appendValues(sheetId, itemTableRange(sheetName), plan.appends, {
-        valueInputOption: 'RAW',
-      });
-    }
-
-    const recorded = dedupeDeletions(remoteDeletions);
-    const deletionsToAppend = [...dedupeDeletions([...pendingDeletions, ...legacyTombstones]).values()]
-      .filter((record) => record.deletedAt > (recorded.get(record.id)?.deletedAt ?? 0))
-      .map(deletionToRow);
-
-    if (deletionsToAppend.length > 0) {
-      await deps.api.appendValues(sheetId, deletionTableRange(deletionsSheetName), deletionsToAppend, {
         valueInputOption: 'RAW',
       });
     }

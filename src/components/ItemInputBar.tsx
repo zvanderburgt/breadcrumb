@@ -6,9 +6,7 @@ import { Plus, Camera, Microphone, Sparkle, DotsThree, ArrowsClockwise, Trash, T
 import { toast } from 'sonner'
 
 interface ItemInputBarProps {
-  newItemName: string
-  onNewItemNameChange: (value: string) => void
-  onAddItem: () => void
+  onAddItem: (name: string) => boolean
   isListening: boolean
   isSupported: boolean
   onVoiceToggle: () => void
@@ -31,8 +29,6 @@ interface ItemInputBarProps {
  * Displayed below header, sticky positioning for mobile.
  */
 export const ItemInputBar = memo(function ItemInputBar({
-  newItemName,
-  onNewItemNameChange,
   onAddItem,
   isListening,
   isSupported,
@@ -50,7 +46,12 @@ export const ItemInputBar = memo(function ItemInputBar({
   hasLearnedOrder,
   isOrganizeMode,
 }: ItemInputBarProps) {
+  const [newItemName, setNewItemName] = useState('')
   const [isToolsOpen, setIsToolsOpen] = useState(false)
+
+  const submit = () => {
+    if (newItemName.trim() && onAddItem(newItemName)) setNewItemName('')
+  }
 
   const handleVoiceClick = useCallback(() => {
     if (!isSupported) {
@@ -85,13 +86,13 @@ export const ItemInputBar = memo(function ItemInputBar({
           autoComplete="off"
           aria-label="Add grocery item"
           value={newItemName}
-          onChange={e => onNewItemNameChange(e.target.value)}
+          onChange={e => setNewItemName(e.target.value)}
           onKeyDown={event => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && newItemName.trim()) onAddItem()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) submit()
           }}
           enterKeyHint="done"
           placeholder={isListening ? 'Listening…' : 'Add an item…'}
-          className="min-w-0 flex-1 h-11 border-transparent shadow-none bg-transparent px-3 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring"
+          className="min-w-0 flex-1 h-11 border-transparent shadow-none bg-transparent dark:bg-transparent px-3 text-base font-medium focus-visible:ring-2 focus-visible:ring-ring"
           disabled={isListening}
         />
         <Button
@@ -120,7 +121,7 @@ export const ItemInputBar = memo(function ItemInputBar({
           <DotsThree className="size-5" />
         </Button>
         <Button
-          onClick={onAddItem}
+          onClick={submit}
           disabled={isListening || !newItemName.trim()}
           size="icon"
           className="size-11 rounded-[14px] bg-primary shadow-sm hover:bg-primary/90 disabled:opacity-60"

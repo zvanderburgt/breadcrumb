@@ -46,10 +46,11 @@ you control.
   `netlify/functions/oauth-exchange.mts` (a browser cannot exchange a code without the client secret). The device
   keeps its own refresh token and renews against `/api/oauth/token` on later launches — no consent screen, no
   popup, no user gesture.
-- Per-field merge: content resolves on `updatedAt`, checked state on `checkedAt`. Version vectors per user
-  separate sequential edits (auto-resolve) from genuinely concurrent ones (surfaced as a conflict).
-- Deletions are tombstones in an append-only `Deletions` tab with a `revivedAt` column, so a deleted item cannot
-  ghost back in on the next merge.
+- One batch read fetches both tabs. Content changes use `updatedAt` and check marks use `checkedAt`.
+  If multiple rows have the same ID, the next sync combines their latest edits and clears extra copies.
+  If an append loses its response, the next sync reads the sheet before deciding whether to append again.
+- The append-only `Deletions` tab records deleted IDs before the corresponding grocery rows are cleared.
+  Undo sets `revivedAt` on the grocery row so a later restore can supersede the deletion.
 
 ## How the learning works
 
@@ -59,11 +60,14 @@ you control.
    strengthen it.
 3. **Bulk check-offs are discounted.** Six or more items checked inside a ~2s window is someone clearing the list
    at the till, not walking a route — those pairs are skipped and smaller bursts are scaled by `1/burstSize`.
-4. **Ordering** uses learned relationships first, with section/category grouping as the fallback, so an item that
-   has never been shopped still lands somewhere sensible.
-5. **Reassignment is sticky, not jumpy.** A learned placement only overrides the category-based section after the
-   item has appeared at least twice and clears a score threshold (0.6) plus a 1.5 margin over the runner-up.
-6. **Duplicate trips are dropped**, so several UI paths submitting the same completed list do not double-train it.
+4. **Ordering** uses each item's average pickup position after two trips. The app indexes first sightings
+   per trip and stores relationships in both directions for quick lookups.
+5. **Category suggestions** can move a grocery after two appearances when a different section scores at
+   least 0.6 and at least 1.5 times the base category's score. Manual choices take priority. Old lists
+   retain their saved categories because older versions stored automatic and manual choices identically.
+   Choose **Automatic** on an item to let the app place it again.
+6. **Duplicate trips are dropped.** Only newly saved trips contribute to automatic brand training.
+   Manual corrections still take effect immediately.
 
 Item names are normalised before learning — lowercased, trimmed, plurals stripped safely — with exceptions so the
 result stays idempotent and still matches category keywords (`gas`, `swiss`, `hummus`).
@@ -76,7 +80,7 @@ result stays idempotent and still matches category keywords (`gas`, `swiss`, `hu
 | State | Local-first `localStorage`, no server-side account or database |
 | Sync | Google Sheets API through Netlify Functions (`oauth-*`, `sheets-relay`) |
 | OCR | Netlify Function relay to OpenRouter or OpenCode; key never reaches the browser |
-| Tests | Vitest + Testing Library, 309 tests across 37 files |
+| Tests | Vitest + Testing Library |
 | Hosting | Netlify — `npm run build`, publish `dist`, Node 22 |
 
 ## Quick start
@@ -102,9 +106,10 @@ Google Sheets sync needs a Google OAuth client of your own; `SETUP.md` walks thr
 | --- | --- |
 | `npm run dev` | Dev server on :5173 |
 | `npm run dev:5173` / `npm run dev:5000` | Dev server bound to `127.0.0.1` on a fixed port |
-| `npm run build` | TypeScript build + production bundle |
+| `npm run build` | Run the type check and create the production bundle |
+| `npm run typecheck` | Check TypeScript without emitting files |
 | `npm run preview` | Serve `dist/` |
-| `npm run lint` | ESLint |
+| `npm run lint` | Check JavaScript, TypeScript and React hooks with ESLint |
 | `npm run test` | Vitest, single run |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run test:coverage` | Vitest with coverage |
@@ -131,16 +136,17 @@ service worker's `navigateFallbackDenylist`.
 | Path | What lives there |
 | --- | --- |
 | `src/lib/learning-algorithm.ts` | Route learning: trip recording, relationship scores, ordering |
-| `src/lib/sync-engine.ts`, `src/lib/sync-model.ts` | Merge, version vectors, tombstones |
+| `src/lib/sync-engine.ts`, `src/lib/sync-model.ts` | Per-field merges, duplicate repair and deletions |
 | `src/lib/ocr-provider.ts`, `ocr-openrouter.ts`, `ocr-opencode.ts` | Switchable OCR providers |
 | `src/lib/category-mapper.ts`, `brand-recognition.ts`, `section-visibility.ts` | Categorisation and sections |
-| `src/hooks/use-google-sheets-sync.ts` | The sync loop and renewal |
+| `src/hooks/use-shopping-list.ts`, `use-sections.ts` | Shopping actions, trip recording and section layout |
+| `src/hooks/use-google-sheets-sync.ts`, `use-sheets-auth.ts` | Sheet synchronization and authentication |
 | `netlify/functions/*.mts` | OAuth exchange and token renewal, sheets relay, OCR relay |
 | `PRODUCT.md`, `PRD.md`, `DESIGN.md`, `SETUP.md`, `HANDOFF.md` | Product intent, requirements, design system, setup, handoff notes |
 
 ## Known limits
 
-- No offline mutation queue: an edit made with no signal does not replay on reconnect.
+- Offline edits are stored on the device until sync resumes. Clearing site data before syncing can lose those edits.
 - Conflict handling resolves correctly but has no side-by-side "keep mine / keep theirs" view.
 - Accessibility has no formal target yet — contrast and touch targets are handled, screen-reader passes are not.
 - While the Google OAuth consent screen is in Testing, refresh tokens expire after 7 days, so a device re-signs in

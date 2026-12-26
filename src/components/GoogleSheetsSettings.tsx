@@ -218,7 +218,7 @@ export function GoogleSheetsSettings({
               )}
             </Button>
             {syncState.pendingWrites > 0 && (
-              <div className="text-xs text-accent-foreground bg-accent/10 border border-accent/20 rounded px-2 py-1">
+              <div className="text-xs text-foreground bg-accent/10 border border-accent/20 rounded px-2 py-1">
                 {syncState.pendingWrites} pending change{syncState.pendingWrites !== 1 ? 's' : ''} to sync
               </div>
             )}
@@ -535,7 +535,7 @@ export function GoogleSheetsSettings({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel onClick={() => setShowDisconnectConfirm(false)}>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDisconnect} className="bg-destructive hover:bg-destructive/90">Disconnect</AlertDialogAction>
+            <AlertDialogAction onClick={handleDisconnect} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">Disconnect</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

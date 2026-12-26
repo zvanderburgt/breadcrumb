@@ -58,6 +58,7 @@ export interface SheetsApiOptions {
 
 export interface SheetsApi {
   getValues(sheetId: string, range: string): Promise<unknown[][]>;
+  batchGetValues(sheetId: string, ranges: string[]): Promise<unknown[][][]>;
   batchUpdateValues(
     sheetId: string,
     updates: ValuesUpdate[],
@@ -120,7 +121,8 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
   async function request(
     method: string,
     url: string,
-    body?: unknown
+    body?: unknown,
+    replaySafe = true
   ): Promise<{ status: number; json: unknown; retryAfterMs?: number }> {
     let attempt = 0;
     let forceRefresh = false;
@@ -159,7 +161,7 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
       } catch (error) {
-        if (attempt < maxAttempts) {
+        if (replaySafe && attempt < maxAttempts) {
           await sleep(backoff(attempt));
           continue;
         }
@@ -186,7 +188,7 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
         continue;
       }
 
-      if (classified.retryable && attempt < maxAttempts) {
+      if (classified.retryable && (replaySafe || classified.kind === 'quota') && attempt < maxAttempts) {
         const retryAfter = parseRetryAfter(response.headers?.get?.('retry-after') ?? null);
         await sleep(retryAfter ?? backoff(attempt));
         continue;
@@ -205,6 +207,20 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
     `${baseUrl}/${encodeURIComponent(sheetId)}/values/${encodeURIComponent(range)}${suffix}`;
 
   return {
+    async batchGetValues(sheetId, ranges) {
+      if (ranges.length === 0) return [];
+      const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE', majorDimension: 'ROWS' });
+      for (const range of ranges) params.append('ranges', range);
+      const { json } = await request('GET', `${baseUrl}/${encodeURIComponent(sheetId)}/values:batchGet?${params}`);
+      const tables = (json as { valueRanges?: { values?: unknown[][] }[] })?.valueRanges;
+      // A missing range is not an empty table. Never plan writes from a partial read.
+      if (!Array.isArray(tables) || tables.length !== ranges.length ||
+          tables.some(table => !table || (table.values !== undefined && !Array.isArray(table.values)))) {
+        throw new SheetsError('Incomplete Google Sheets response', 'server');
+      }
+      return tables.map(table => table.values ?? []);
+    },
+
     async getValues(sheetId, range) {
       const { json } = await request(
         'GET',
@@ -223,10 +239,13 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
 
     async appendValues(sheetId, range, values, opts) {
       if (values.length === 0) return;
+      // A lost response may hide a successful append. Let the next sync read
+      // the sheet and re-plan instead of replaying the same rows blindly.
       await request(
         'POST',
         `${valuesUrl(sheetId, range, ':append')}?valueInputOption=${opts?.valueInputOption ?? 'RAW'}&insertDataOption=INSERT_ROWS`,
-        { values }
+        { values },
+        false
       );
     },
 
@@ -245,7 +264,7 @@ export function createSheetsApi(options: SheetsApiOptions): SheetsApi {
     async batchUpdate(sheetId, requests) {
       const { json } = await request('POST', `${baseUrl}/${encodeURIComponent(sheetId)}:batchUpdate`, {
         requests,
-      });
+      }, false);
       return (json ?? {}) as { replies?: unknown[] };
     },
   };
