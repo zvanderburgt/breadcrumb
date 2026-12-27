@@ -89,6 +89,16 @@ Copy the URL from your address bar. You can also use just the ID between `/d/` a
 2. Wait for "Synced" status (green badge)
 3. The app sends local edits automatically. After connecting or receiving changes, it checks again in 15 seconds. Unchanged checks increase the delay to 30 seconds and then 60 seconds. Polling pauses while hidden or offline and resumes when the list is visible and online.
 
+### Pair another device without signing in there
+
+**Connect** signs in the device you're using. To give another device access to the same spreadsheet, use **Device pairing**.
+
+1. On your phone or computer, open **Settings → Google Sheets Sync** and make sure the spreadsheet ID is saved.
+2. Tap **Get pairing code** and complete Google sign-in. Breadcrumb shows the code on that phone or computer.
+3. On the other device, open **Settings → Google Sheets Sync → Device pairing**. Enter the code and tap **Pair**. The spreadsheet ID comes with the code.
+
+The code works once and expires in ten minutes. Only enter it on a device you trust.
+
 ---
 
 ## How It Works

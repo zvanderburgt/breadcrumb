@@ -75,7 +75,7 @@ function App() {
   )
 
   useEffect(() => {
-    // A "Pair a device" return mints a code and drops the user back on the list.
+    // A "Get pairing code" return mints a code and drops the user back on the list.
     // The code only renders inside the settings sheet, so open it for them:
     // otherwise the ten-minute clock runs on a code nobody saw.
     if (googleSheetsSync.pairingCode) setIsSyncOpen(true)

@@ -19,14 +19,8 @@
  *    persisted in localStorage (one-hour, spreadsheets-only) so a relaunch does
  *    not cost a fresh Google prompt — see `tokenStore()` for that trade.
  *
- * The pending OAuth record stays in sessionStorage, one per tab per attempt.
- *
- * The implicit flow stays the default for the device you are using: switching
- * everyone to code+PKCE would break existing connections for no visible gain.
- * The **code** flow exists for one job only — "Pair a device", which needs an
- * offline refresh token to hand to a device that cannot show Google's consent
- * screen (see `paired-auth.ts`). Two redirect entry points, two separate pending
- * records: a token return can never be mistaken for a pairing return.
+ * Connect and pairing share Google's authorization-code callback. Match the
+ * returned state to the pending request before choosing the exchange endpoint.
  */
 
 import {
@@ -39,15 +33,11 @@ const SCOPES = 'https://www.googleapis.com/auth/spreadsheets';
 const TOKEN_STORAGE_KEY = 'google_sheets_access_token';
 const TOKEN_EXPIRY_KEY = 'google_sheets_token_expiry';
 const OAUTH_PENDING_KEY = 'google_sheets_oauth_pending';
-/**
- * The device sign-in record lives in localStorage, not sessionStorage: the flow
- * leaves the app for accounts.google.com and comes back, and an installed app on
- * Android can return in a fresh browsing context where sessionStorage is gone —
- * which would strand the PKCE verifier and fail the exchange for no visible
- * reason. It is single-use, state-checked and expires in fifteen minutes.
- */
+// A phone can return from Google in a new tab. Keep each code request in
+// local storage until its matching callback arrives, for at most 15 minutes.
 const DEVICE_PENDING_KEY = 'google_sheets_device_pending';
-const DEVICE_PENDING_TTL_MS = 15 * 60 * 1000;
+const PAIR_PENDING_KEY = 'google_sheets_pair_pending';
+const CODE_PENDING_TTL_MS = 15 * 60 * 1000;
 
 const TOKEN_SAFETY_WINDOW_MS = 60_000;
 
@@ -122,7 +112,7 @@ function tokenStore(): Storage {
   }
 }
 
-/** The pending OAuth record is per sign-in attempt, so it stays per tab. */
+/** The implicit token flow keeps its pending request in the current tab. */
 function pendingStore(): Storage {
   return window.sessionStorage;
 }
@@ -377,11 +367,14 @@ export function signOut(): void {
   const token = accessToken;
   clearToken();
   clearDeviceSession();
-  try {
-    pendingStore().removeItem(OAUTH_PENDING_KEY);
-    window.localStorage.removeItem(DEVICE_PENDING_KEY);
-  } catch {
-    // ignore
+  clearPendingOAuth();
+  for (const storage of [tokenStore(), safeSessionStorage()]) {
+    try {
+      storage?.removeItem(PAIR_PENDING_KEY);
+      storage?.removeItem(DEVICE_PENDING_KEY);
+    } catch {
+      // ignore
+    }
   }
   if (token) {
     const gis = (window as { google?: { accounts?: { oauth2?: { revoke?: (t: string, cb: () => void) => void } } } })
@@ -483,7 +476,7 @@ export function handleOAuthRedirect(): RedirectResult | null {
 }
 
 /**
- * Start the code flow used by "Pair a device". `access_type=offline` plus
+ * Start the code flow used by "Get pairing code". `access_type=offline` plus
  * `prompt=consent` is what makes Google return a refresh token at all — without
  * the explicit consent prompt a repeat authorisation returns none.
  */
@@ -495,14 +488,14 @@ export function redirectToGoogleOAuthCode(
 
   const state = generateState();
   try {
-    pendingStore().setItem(
-      OAUTH_PENDING_KEY,
+    tokenStore().setItem(
+      PAIR_PENDING_KEY,
       JSON.stringify({
         state,
         sheetId: context.sheetId,
         sheetName: context.sheetName,
-        mode: 'pair',
-      } satisfies PendingOAuth)
+        createdAt: Date.now(),
+      } satisfies PendingCode)
     );
   } catch {
     throw new Error('Could not start pairing (browser storage unavailable)');
@@ -521,37 +514,6 @@ export function redirectToGoogleOAuthCode(
   window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
-/**
- * Consume a pairing return: `?code=…&state=…` in the query string. Rejects
- * unless a pairing request on this device generated the state, so a code
- * dropped into someone's URL bar is ignored rather than exchanged.
- */
-export function handleOAuthCodeRedirect(): PairingRedirectResult | null {
-  let code = '';
-  let returnedState = '';
-  try {
-    const params = new URLSearchParams(window.location.search);
-    code = params.get('code') || '';
-    returnedState = params.get('state') || '';
-  } catch {
-    return null;
-  }
-  if (!code) return null;
-
-  const pending = readPendingOAuth();
-  clearPendingOAuth();
-  try {
-    window.history.replaceState({}, document.title, window.location.pathname);
-  } catch {
-    // ignore: the URL cleanup is cosmetic
-  }
-
-  if (!pending || pending.mode !== 'pair') return null;
-  if (!returnedState || returnedState !== pending.state) return null;
-
-  return { code, sheetId: pending.sheetId, sheetName: pending.sheetName };
-}
-
 export function getConfiguredClientId(): string | null {
   return clientId;
 }
@@ -560,9 +522,9 @@ export function getConfiguredClientId(): string | null {
  * Device sign-in: authorization code + PKCE, once, for a refresh token
  * ------------------------------------------------------------------------- */
 
-interface DevicePending {
+interface PendingCode {
   state: string;
-  codeVerifier: string;
+  codeVerifier?: string;
   sheetId?: string;
   sheetName?: string;
   createdAt: number;
@@ -594,19 +556,18 @@ async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
   return { verifier, challenge: base64Url(new Uint8Array(digest)) };
 }
 
-function readDevicePending(): DevicePending | null {
+function takePendingCode(key: string, state: string): PendingCode | null {
   try {
-    const raw = window.localStorage.getItem(DEVICE_PENDING_KEY);
+    const storage = tokenStore();
+    const raw = storage.getItem(key);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as DevicePending;
-    if (!parsed || typeof parsed.state !== 'string' || typeof parsed.codeVerifier !== 'string') {
+    const pending = JSON.parse(raw) as PendingCode;
+    if (!pending || pending.state !== state) return null;
+    storage.removeItem(key);
+    if (!Number.isFinite(pending.createdAt) || Date.now() - pending.createdAt > CODE_PENDING_TTL_MS) {
       return null;
     }
-    if (typeof parsed.createdAt === 'number' && Date.now() - parsed.createdAt > DEVICE_PENDING_TTL_MS) {
-      window.localStorage.removeItem(DEVICE_PENDING_KEY);
-      return null;
-    }
-    return parsed;
+    return pending;
   } catch {
     return null;
   }
@@ -628,7 +589,7 @@ export async function redirectToDeviceSignIn(
 
   const { verifier, challenge } = await pkcePair();
   const state = generateState();
-  const pending: DevicePending = {
+  const pending: PendingCode = {
     state,
     codeVerifier: verifier,
     sheetId: context.sheetId,
@@ -636,7 +597,7 @@ export async function redirectToDeviceSignIn(
     createdAt: Date.now(),
   };
   try {
-    window.localStorage.setItem(DEVICE_PENDING_KEY, JSON.stringify(pending));
+    tokenStore().setItem(DEVICE_PENDING_KEY, JSON.stringify(pending));
   } catch {
     throw new Error('Could not start Google sign-in (browser storage unavailable)');
   }
@@ -659,41 +620,45 @@ export async function redirectToDeviceSignIn(
   window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
-/**
- * Consume the device sign-in return (`?code=…&state=…`). Returns null unless a
- * device sign-in started on this device generated the state, so a code dropped
- * into the URL bar is ignored rather than redeemed.
- */
-export function handleDeviceSignInReturn(): DeviceSignInReturn | null {
-  let code = '';
-  let returnedState = '';
-  try {
-    const params = new URLSearchParams(window.location.search);
-    code = params.get('code') || '';
-    returnedState = params.get('state') || '';
-    if (!code) return null;
-  } catch {
-    return null;
-  }
+type CodeReturn =
+  | ({ mode: 'device' } & DeviceSignInReturn)
+  | ({ mode: 'pair' } & PairingRedirectResult)
+  | { mode: 'error'; message: string };
 
-  const pending = readDevicePending();
-  try {
-    window.localStorage.removeItem(DEVICE_PENDING_KEY);
-  } catch {
-    // ignore
-  }
+/**
+ * Both actions return to the same URL. Read it once, since replaceState also
+ * changes location.search for every subsequent handler on this page.
+ */
+export function handleOAuthCodeRedirect(): CodeReturn | null {
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('code');
+  const state = params.get('state');
+  const error = params.get('error');
+  if (!code && !(error && state)) return null;
+
   try {
     window.history.replaceState({}, document.title, window.location.pathname + window.location.hash);
   } catch {
-    // ignore: the URL cleanup is cosmetic
+    // Storage still makes a matching request single-use.
+  }
+  if (!state) return null;
+
+  const device = takePendingCode(DEVICE_PENDING_KEY, state);
+  if (device && typeof device.codeVerifier === 'string' && device.codeVerifier) {
+    if (error || !code) return { mode: 'error', message: 'Google sign-in was not completed.' };
+    return {
+      mode: 'device', code, codeVerifier: device.codeVerifier,
+      sheetId: device.sheetId, sheetName: device.sheetName,
+    };
   }
 
-  if (!pending || !returnedState || returnedState !== pending.state) return null;
-
-  return {
-    code,
-    codeVerifier: pending.codeVerifier,
-    sheetId: pending.sheetId,
-    sheetName: pending.sheetName,
-  };
+  let pair: PendingOAuth | null = takePendingCode(PAIR_PENDING_KEY, state);
+  if (!pair) {
+    // Older builds started pairing with a tab-scoped OAuth record.
+    pair = readPendingOAuth();
+    if (pair?.mode !== 'pair' || pair.state !== state) return null;
+    clearPendingOAuth();
+  }
+  if (error || !code) return { mode: 'error', message: 'Pairing was not completed. Try again from Google Sheets Sync.' };
+  return { mode: 'pair', code, sheetId: pair.sheetId, sheetName: pair.sheetName };
 }

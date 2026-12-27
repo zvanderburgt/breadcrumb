@@ -44,7 +44,7 @@ interface UseGoogleSheetsSyncReturn {
   relayLogin: (password: string) => Promise<{ ok: boolean; error?: string }>;
   /** This device holds a paired refresh token, so it needs no Google session. */
   isPaired: boolean;
-  /** Code to type on the other device, after "Pair a device". */
+  /** Code to type on the other device, after "Get pairing code". */
   pairingCode: string | null;
   pairingExpiresAt: number | null;
   pairingError: string | null;

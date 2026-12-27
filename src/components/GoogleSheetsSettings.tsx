@@ -379,7 +379,7 @@ export function GoogleSheetsSettings({
 
         {/* Device pairing */}
         <div className="space-y-3">
-          <h3 className="text-xs sm:text-sm font-semibold">This Device</h3>
+          <h3 className="text-xs sm:text-sm font-semibold">Device pairing</h3>
           {isPaired ? (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
@@ -400,8 +400,22 @@ export function GoogleSheetsSettings({
           ) : (
             <div className="space-y-3">
               <p className="text-xs text-muted-foreground">
-                Sign in on a phone or computer, tap <strong>Pair a device</strong>, and type the code
-                it gives you here. This device then syncs without ever opening Google sign-in.
+                <strong>On your phone or computer</strong>, save the spreadsheet ID and tap
+                {' '}<strong>Get pairing code</strong>. The code will appear here after Google sign-in.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onStartPairing?.()}
+                disabled={!isOnline || hasChanges || !onStartPairing || !sheetId.trim()}
+                className={`w-full justify-start gap-2 ${TOUCH_TARGET}`}
+              >
+                <CloudArrowUp size={14} className="shrink-0" />
+                <span>Get pairing code</span>
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                <strong>On the other device</strong>, enter that code below and tap <strong>Pair</strong>.
+                You can skip Google sign-in and the spreadsheet ID on that device.
               </p>
               <div className="flex gap-2">
                 <Input
@@ -425,18 +439,8 @@ export function GoogleSheetsSettings({
                 </Button>
               </div>
               {(claimError || pairingError) && (
-                <p className="text-xs text-destructive">{claimError ?? pairingError}</p>
+                <p role="alert" className="text-xs text-destructive">{claimError ?? pairingError}</p>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => onStartPairing?.()}
-                disabled={hasChanges || !onStartPairing || !sheetId.trim()}
-                className={`w-full justify-start gap-2 ${TOUCH_TARGET}`}
-              >
-                <CloudArrowUp size={14} className="shrink-0" />
-                <span>Pair a device with this account</span>
-              </Button>
             </div>
           )}
         </div>
@@ -504,12 +508,12 @@ export function GoogleSheetsSettings({
           <AlertDialogHeader>
             <AlertDialogTitle>Pairing code</AlertDialogTitle>
             <AlertDialogDescription>
-              Type this into the other device: Settings → Google Sheets Sync → Pair. It works once and
-              expires in ten minutes.
+              On the other device, open Settings → Google Sheets Sync → Device pairing.
+              Enter this code and tap Pair. The code works once and expires in ten minutes.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="py-2 text-center">
-            <code className="inline-block rounded-lg bg-muted px-4 py-3 font-mono text-2xl tracking-[0.2em]">
+            <code className="inline-block select-all rounded-lg bg-muted px-4 py-3 font-mono text-2xl tracking-[0.2em]">
               {pairingCode}
             </code>
             {pairingExpiresAt && (
@@ -519,7 +523,7 @@ export function GoogleSheetsSettings({
             )}
           </div>
           <AlertDialogFooter>
-            <AlertDialogAction onClick={() => onDismissPairingCode?.()}>Done</AlertDialogAction>
+            <AlertDialogAction>Done</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

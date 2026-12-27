@@ -46,7 +46,6 @@ vi.mock('@/lib/google-auth', () => {
     trySilentSignIn: vi.fn(() => Promise.resolve(false)),
     getAccessToken: vi.fn(() => Promise.resolve('token')),
     handleOAuthRedirect: vi.fn(() => null),
-    handleDeviceSignInReturn: vi.fn(() => null),
     handleOAuthCodeRedirect: vi.fn(() => null),
     redirectToDeviceSignIn: vi.fn(() => Promise.resolve()),
     redirectToGoogleOAuth: vi.fn(),

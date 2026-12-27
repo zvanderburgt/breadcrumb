@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
-import { handleDeviceSignInReturn, redirectToDeviceSignIn } from '@/lib/google-auth';
+import { handleOAuthCodeRedirect, redirectToDeviceSignIn } from '@/lib/google-auth';
 
 interface FakeLocationState {
   origin: string;
@@ -90,24 +90,25 @@ describe('device sign-in redirect', () => {
     const state = paramsFromRedirect(fakeLocation.href).get('state') as string;
 
     fakeLocation.search = `?code=the-code&state=${state}`;
-    const result = handleDeviceSignInReturn();
+    const result = handleOAuthCodeRedirect();
 
-    expect(result?.code).toBe('the-code');
-    expect(result?.codeVerifier).toMatch(/^[A-Za-z0-9_-]{64}$/);
-    expect(result?.sheetId).toBe('sheet-1');
-    expect(result?.sheetName).toBe('GroceryList');
+    if (result?.mode !== 'device') throw new Error('Expected a device sign-in');
+    expect(result.code).toBe('the-code');
+    expect(result.codeVerifier).toMatch(/^[A-Za-z0-9_-]{64}$/);
+    expect(result.sheetId).toBe('sheet-1');
+    expect(result.sheetName).toBe('GroceryList');
 
     // Single use: the record is gone, so a replayed URL is ignored.
-    expect(handleDeviceSignInReturn()).toBeNull();
+    expect(handleOAuthCodeRedirect()).toBeNull();
   });
 
   it('ignores a code that no sign-in on this device asked for', async () => {
     fakeLocation.search = '?code=planted&state=deadbeef';
-    expect(handleDeviceSignInReturn()).toBeNull();
+    expect(handleOAuthCodeRedirect()).toBeNull();
 
     await redirectToDeviceSignIn('client-123');
     fakeLocation.search = '?code=planted&state=not-the-state-we-generated';
-    expect(handleDeviceSignInReturn()).toBeNull();
+    expect(handleOAuthCodeRedirect()).toBeNull();
   });
 
   it('discards a pending record older than fifteen minutes', async () => {
@@ -119,6 +120,6 @@ describe('device sign-in redirect', () => {
     window.localStorage.setItem(key, JSON.stringify({ ...raw, createdAt: Date.now() - 16 * 60 * 1000 }));
 
     fakeLocation.search = `?code=the-code&state=${state}`;
-    expect(handleDeviceSignInReturn()).toBeNull();
+    expect(handleOAuthCodeRedirect()).toBeNull();
   });
 });

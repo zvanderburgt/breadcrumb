@@ -34,6 +34,15 @@ describe('Google Sheets controls', () => {
     expect(props.setSheetId).toHaveBeenCalledExactlyOnceWith('abc-1_xyz')
   })
 
+  it('starts pairing separately from connecting the current device', () => {
+    const props = settings()
+    const startPairing = vi.fn()
+    render(<GoogleSheetsSettings {...props} sessionActive={false} onStartPairing={startPairing} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Get pairing code' }))
+    expect(startPairing).toHaveBeenCalledOnce()
+    expect(props.onConnect).not.toHaveBeenCalled()
+  })
+
   it('keeps retry and close accessible during errors', () => {
     const props = settings()
     const close = vi.fn()

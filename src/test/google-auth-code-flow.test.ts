@@ -6,7 +6,7 @@ import {
   redirectToGoogleOAuthCode,
 } from '@/lib/google-auth';
 
-const PENDING_KEY = 'google_sheets_oauth_pending';
+const PAIR_KEY = 'google_sheets_pair_pending';
 
 interface FakeLocation {
   origin: string;
@@ -74,30 +74,50 @@ describe('pairing redirect', () => {
     expect(url.searchParams.get('redirect_uri')).toBe('https://breadcrumbapp.netlify.app');
     expect(url.searchParams.get('client_id')).toBe('client-123');
 
-    const pending = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) as string);
-    expect(pending).toMatchObject({ mode: 'pair', sheetId: 'sheet-1', sheetName: 'Groceries' });
+    const pending = JSON.parse(window.localStorage.getItem(PAIR_KEY) as string);
+    expect(pending).toMatchObject({ sheetId: 'sheet-1', sheetName: 'Groceries', createdAt: expect.any(Number) });
     expect(pending.state).toBe(url.searchParams.get('state'));
   });
 
-  it('consumes a matching return', () => {
+  it('consumes a matching return once, even in a fresh tab', () => {
     redirectToGoogleOAuthCode('client-123', { sheetId: 'sheet-1' });
-    const state = JSON.parse(window.sessionStorage.getItem(PENDING_KEY) as string).state;
+    const state = new URL(fake.href).searchParams.get('state');
+    window.sessionStorage.clear();
     fake.search = `?code=auth-code&state=${state}&scope=spreadsheets`;
 
-    expect(handleOAuthCodeRedirect()).toEqual({ code: 'auth-code', sheetId: 'sheet-1', sheetName: undefined });
+    expect(handleOAuthCodeRedirect()).toEqual({ mode: 'pair', code: 'auth-code', sheetId: 'sheet-1', sheetName: undefined });
     // Single use: the pending record is gone.
-    expect(window.sessionStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(window.localStorage.getItem(PAIR_KEY)).toBeNull();
+    expect(handleOAuthCodeRedirect()).toBeNull();
+  });
+
+  it('rejects an expired request', () => {
+    redirectToGoogleOAuthCode('client-123');
+    const state = new URL(fake.href).searchParams.get('state');
+    window.localStorage.setItem(PAIR_KEY, JSON.stringify({ state, createdAt: Date.now() - 16 * 60_000 }));
+    fake.search = `?code=auth-code&state=${state}`;
+    expect(handleOAuthCodeRedirect()).toBeNull();
+    expect(window.localStorage.getItem(PAIR_KEY)).toBeNull();
+  });
+
+  it('reports a declined pairing once without exchanging a code', () => {
+    redirectToGoogleOAuthCode('client-123');
+    const state = new URL(fake.href).searchParams.get('state');
+    fake.search = `?error=access_denied&state=${state}`;
+    expect(handleOAuthCodeRedirect()).toMatchObject({ mode: 'error', message: expect.stringContaining('Pairing') });
+    expect(handleOAuthCodeRedirect()).toBeNull();
   });
 
   it('ignores a code whose state was never issued here', () => {
     redirectToGoogleOAuthCode('client-123', { sheetId: 'sheet-1' });
     fake.search = '?code=auth-code&state=not-mine';
     expect(handleOAuthCodeRedirect()).toBeNull();
+    expect(window.localStorage.getItem(PAIR_KEY)).not.toBeNull();
   });
 
   it('ignores a token-flow pending record', () => {
     window.sessionStorage.setItem(
-      PENDING_KEY,
+      'google_sheets_oauth_pending',
       JSON.stringify({ state: 's1', sheetId: 'sheet-1', mode: 'token' })
     );
     fake.search = '?code=auth-code&state=s1';
@@ -114,6 +134,6 @@ describe('pairing redirect', () => {
     fake.hash = '#access_token=leaked&state=whatever';
     expect(handleOAuthRedirect()).toBeNull();
     // The pairing record must survive so the code can still be exchanged.
-    expect(window.sessionStorage.getItem(PENDING_KEY)).not.toBeNull();
+    expect(window.localStorage.getItem(PAIR_KEY)).not.toBeNull();
   });
 });

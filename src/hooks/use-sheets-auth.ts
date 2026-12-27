@@ -18,7 +18,6 @@ import {
 import {
   AuthRequiredError,
   getAccessToken,
-  handleDeviceSignInReturn,
   handleOAuthCodeRedirect,
   handleOAuthRedirect,
   initGoogleAuth,
@@ -28,6 +27,8 @@ import {
   redirectToGoogleOAuthCode,
   signOut as signOutGoogle,
   trySilentSignIn,
+  type DeviceSignInReturn,
+  type PairingRedirectResult,
 } from '@/lib/google-auth';
 import { toast } from 'sonner';
 
@@ -198,8 +199,12 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
    * server until it is redeemed, never in this response.
    */
   const completePairing = useCallback(
-    async (result: { code: string; sheetId?: string; sheetName?: string }) => {
+    async (result: PairingRedirectResult) => {
       setPairingError(null);
+      const reportFailure = (message: string) => {
+        setPairingError(message);
+        toast.error('Could not create a pairing code', { description: message });
+      };
       try {
         const response = await fetch('/api/oauth/pair', {
           method: 'POST',
@@ -215,14 +220,14 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
           | { ok?: boolean; code?: string; expiresAt?: number; error?: string }
           | null;
         if (!isMountedRef.current) return;
-        if (!response.ok || !body?.ok || !body.code) {
-          setPairingError(body?.error || 'Could not create a pairing code');
+        if (!response.ok || !body?.ok || typeof body.code !== 'string' || !body.code) {
+          reportFailure(body?.error || 'Try again from Google Sheets Sync.');
           return;
         }
         setPairingCode(body.code);
         setPairingExpiresAt(typeof body.expiresAt === 'number' ? body.expiresAt : null);
       } catch {
-        if (isMountedRef.current) setPairingError('Could not reach the sync server');
+        if (isMountedRef.current) reportFailure('Could not reach the sync server. Check your connection and try again.');
       }
     },
     []
@@ -235,7 +240,7 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
    * until the refresh token is actually revoked.
    */
   const completeDeviceSignIn = useCallback(
-    async (result: { code: string; codeVerifier: string; sheetId?: string; sheetName?: string }) => {
+    async (result: DeviceSignInReturn) => {
       setError(null);
       setSyncState((prev) => ({ ...prev, status: 'connecting', lastError: undefined }));
 
@@ -278,10 +283,11 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
   useEffect(() => {
     isMountedRef.current = true;
 
-    // A device sign-in return is a single-use code; exchange it before anything
-    // else asks Google for a token.
-    const deviceReturn = handleDeviceSignInReturn();
-    if (deviceReturn) void completeDeviceSignIn(deviceReturn);
+    // Exchange the single-use code before anything else asks Google for a token.
+    const codeReturn = handleOAuthCodeRedirect();
+    if (codeReturn?.mode === 'device') void completeDeviceSignIn(codeReturn);
+    if (codeReturn?.mode === 'pair') void completePairing(codeReturn);
+    if (codeReturn?.mode === 'error') toast.error(codeReturn.message);
 
     // A device that already holds a saved session needs no Google work at all:
     // it renews itself, and it must not flash "Connect" while that happens.
@@ -289,7 +295,7 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
     if (storedDevice) {
       setSignedInState(true);
       setNeedsReconnect(false);
-      if (!deviceReturn && storedDevice.sheetId && storedDevice.sheetId !== configRef.current?.sheetId) {
+      if (codeReturn?.mode !== 'device' && storedDevice.sheetId && storedDevice.sheetId !== configRef.current?.sheetId) {
         setConfigState((prev) => ({
           ...(prev ?? { sheetId: storedDevice.sheetId as string, sheetName: 'GroceryList', syncEnabled: true }),
           sheetId: storedDevice.sheetId as string,
@@ -298,11 +304,6 @@ export function useSheetsAuth({ config, setConfig, setConfigState, setSyncState,
         }));
       }
     }
-
-    // A pairing return is consumed next: it is a single-use code with a
-    // ten-minute life, and it needs no GIS script to exchange.
-    const pairReturn = handleOAuthCodeRedirect();
-    if (pairReturn) void completePairing(pairReturn);
 
     // A device that already holds a paired session needs no Google work at all.
     const storedPair = getPairedSession();
