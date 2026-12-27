@@ -3,6 +3,7 @@ import {
   clearPendingOAuth,
   handleOAuthCodeRedirect,
   handleOAuthRedirect,
+  redirectToDeviceSignIn,
   redirectToGoogleOAuthCode,
 } from '@/lib/google-auth';
 
@@ -89,6 +90,23 @@ describe('pairing redirect', () => {
     // Single use: the pending record is gone.
     expect(window.localStorage.getItem(PAIR_KEY)).toBeNull();
     expect(handleOAuthCodeRedirect()).toBeNull();
+  });
+
+  it('keeps pairing available when a separate Connect request finishes first', async () => {
+    redirectToGoogleOAuthCode('client-123', { sheetId: 'paired-sheet' });
+    const pairingState = new URL(fake.href).searchParams.get('state');
+    await redirectToDeviceSignIn('client-123', { sheetId: 'phone-sheet' });
+    const deviceState = new URL(fake.href).searchParams.get('state');
+
+    fake.search = `?code=phone-consent&state=${deviceState}`;
+    expect(handleOAuthCodeRedirect()).toMatchObject({
+      mode: 'device', code: 'phone-consent', sheetId: 'phone-sheet', codeVerifier: expect.any(String),
+    });
+
+    fake.search = `?code=pair-consent&state=${pairingState}`;
+    expect(handleOAuthCodeRedirect()).toMatchObject({
+      mode: 'pair', code: 'pair-consent', sheetId: 'paired-sheet',
+    });
   });
 
   it('rejects an expired request', () => {
