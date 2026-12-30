@@ -31,7 +31,7 @@ get an item onto the list so nothing waits on typing.
 | --- | --- |
 | Typing | Instant add, input clears, keyboard stays up for the next item |
 | Voice | Hands-free entry that parses quantities ("three apples") |
-| Photo OCR | Photograph a list, crop, review the extracted items, then add. Provider is switchable — OpenRouter (default) or OpenCode — and the API key stays server-side in a Netlify function |
+| Photo OCR | Photograph a list and review the extracted items before adding them. Choose OpenRouter (default), OpenCode, Codex (OpenAI), or Claude (Anthropic) in Settings → Scanning. |
 | Barcode | UPC/EAN from the camera with manual entry as fallback, plus brand and category recognition |
 | Recipe | Paste recipe text, set servings, get scaled ingredients with units; duplicates combined |
 
@@ -79,7 +79,7 @@ result stays idempotent and still matches category keywords (`gas`, `swiss`, `hu
 | App | React 19 + TypeScript, Vite 7, Tailwind with Radix primitives |
 | State | Local-first `localStorage`, no server-side account or database |
 | Sync | Google Sheets API through Netlify Functions (`oauth-*`, `sheets-relay`) |
-| OCR | Netlify Function relay to OpenRouter or OpenCode; key never reaches the browser |
+| OCR | Direct requests to OpenRouter, OpenAI, or Anthropic. OpenCode uses a relay that can hold its key server-side. See [provider setup](SETUP.md#-ocr-providers). |
 | Tests | Vitest + Testing Library |
 | Hosting | Netlify — `npm run build`, publish `dist`, Node 22 |
 
@@ -137,7 +137,7 @@ service worker's `navigateFallbackDenylist`.
 | --- | --- |
 | `src/lib/learning-algorithm.ts` | Route learning: trip recording, relationship scores, ordering |
 | `src/lib/sync-engine.ts`, `src/lib/sync-model.ts` | Per-field merges, duplicate repair and deletions |
-| `src/lib/ocr-provider.ts`, `ocr-openrouter.ts`, `ocr-opencode.ts` | Switchable OCR providers |
+| `src/lib/ocr-provider.ts`, `ocr-openrouter.ts`, `ocr-opencode.ts`, `ocr-vision.ts` | Switchable OCR providers |
 | `src/lib/category-mapper.ts`, `brand-recognition.ts`, `section-visibility.ts` | Categorisation and sections |
 | `src/hooks/use-shopping-list.ts`, `use-sections.ts` | Shopping actions, trip recording and section layout |
 | `src/hooks/use-google-sheets-sync.ts`, `use-sheets-auth.ts` | Sheet synchronization and authentication |

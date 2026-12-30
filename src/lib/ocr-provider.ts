@@ -1,26 +1,21 @@
-// Chooses which cloud OCR backend the scanner uses. OpenRouter keeps its
-// existing free-model auto-select behaviour; OpenCode routes the same request
-// through the OpenCode gateway (see ocr-opencode.ts).
-//
-// Callers (UnifiedScanDialog, Settings) should import from here rather than
-// reaching for a provider module directly, so adding a backend later means
-// touching one file.
-
 import {
   extractGroceryItemsWithAutoSelect,
   extractGroceryItemsWithOpenRouter,
   getAutoSelectModel,
   getSelectedOpenRouterModel,
   hasOpenRouterApiKey,
+  setOpenRouterApiKey,
 } from './ocr-openrouter';
 import {
   extractGroceryItemsWithOpenCode,
   getOpenCodeEndpoint,
   getSelectedOpenCodeModel,
+  setOpenCodeApiKey,
 } from './ocr-opencode';
+import { VISION_PROVIDERS, extractWithVision, getVisionApiKey, getVisionModel, setVisionApiKey, type VisionProvider } from './ocr-vision';
 import type { ExtractedItem } from './ocr-shared';
 
-export type OcrProvider = 'openrouter' | 'opencode';
+export type OcrProvider = 'openrouter' | 'opencode' | VisionProvider;
 
 const OCR_PROVIDER_KEY = 'ocr-provider';
 
@@ -35,12 +30,22 @@ export const OCR_PROVIDERS: ReadonlyArray<{ id: OcrProvider; label: string; desc
     label: 'OpenCode',
     description: 'Routes scans through an OpenCode endpoint (relay by default).',
   },
+  {
+    id: 'codex',
+    label: VISION_PROVIDERS.codex.label,
+    description: 'Scan with an OpenAI model using your OpenAI API key. API charges may apply.',
+  },
+  {
+    id: 'claude',
+    label: VISION_PROVIDERS.claude.label,
+    description: 'Scan with Claude using your Anthropic API key. API charges may apply.',
+  },
 ];
 
 export function getOcrProvider(): OcrProvider {
   try {
     const stored = window.localStorage.getItem(OCR_PROVIDER_KEY);
-    return stored === 'opencode' ? 'opencode' : 'openrouter';
+    return OCR_PROVIDERS.find(entry => entry.id === stored)?.id ?? 'openrouter';
   } catch {
     return 'openrouter';
   }
@@ -58,26 +63,36 @@ export function getOcrProviderLabel(provider: OcrProvider = getOcrProvider()): s
   return OCR_PROVIDERS.find((entry) => entry.id === provider)?.label ?? 'OpenRouter';
 }
 
-// OpenRouter needs a key before a scan can start. OpenCode always has an
-// endpoint (the relay default), so it is usable without any local secret —
-// a missing key just means the relay is expected to add one.
+export function setOcrApiKey(provider: OcrProvider, key: string): void {
+  if (provider === 'openrouter') setOpenRouterApiKey(key);
+  else if (provider === 'opencode') setOpenCodeApiKey(key);
+  else setVisionApiKey(provider, key);
+}
+
 export function isOcrProviderConfigured(provider: OcrProvider = getOcrProvider()): boolean {
+  // The OpenCode relay can supply its own key.
+  if (provider === 'opencode') return !!getOpenCodeEndpoint();
+  if (provider === 'openrouter') return hasOpenRouterApiKey();
+  return !!getVisionApiKey(provider);
+}
+
+export function getActiveOcrModel(provider: OcrProvider = getOcrProvider()): string {
+  if (provider === 'opencode') return getSelectedOpenCodeModel();
+  if (provider === 'openrouter') return getSelectedOpenRouterModel();
+  return getVisionModel(provider);
+}
+
+export async function extractGroceryItems(
+  imageDataUrl: string,
+  provider: OcrProvider = getOcrProvider(),
+): Promise<ExtractedItem[]> {
   if (provider === 'opencode') {
-    return !!getOpenCodeEndpoint();
-  }
-  return hasOpenRouterApiKey();
-}
-
-export function getActiveOcrModel(): string {
-  return getOcrProvider() === 'opencode' ? getSelectedOpenCodeModel() : getSelectedOpenRouterModel();
-}
-
-export async function extractGroceryItems(imageDataUrl: string): Promise<ExtractedItem[]> {
-  if (getOcrProvider() === 'opencode') {
     return extractGroceryItemsWithOpenCode(imageDataUrl, getSelectedOpenCodeModel());
   }
-
-  return getAutoSelectModel()
-    ? extractGroceryItemsWithAutoSelect(imageDataUrl)
-    : extractGroceryItemsWithOpenRouter(imageDataUrl, getSelectedOpenRouterModel());
+  if (provider === 'openrouter') {
+    return getAutoSelectModel()
+      ? extractGroceryItemsWithAutoSelect(imageDataUrl)
+      : extractGroceryItemsWithOpenRouter(imageDataUrl, getSelectedOpenRouterModel());
+  }
+  return extractWithVision(provider, imageDataUrl);
 }

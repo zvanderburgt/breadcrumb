@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from 'react'
 import * as Accordion from '@radix-ui/react-accordion'
 import { SlidersHorizontal, Scan, Database, Wrench, CaretRight, WifiHigh } from '@phosphor-icons/react'
+import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -15,7 +16,8 @@ import { BackupRestore } from '@/components/BackupRestore'
 import { GearSix, Download, Trash, Heart, GraduationCap, ChartBar, Lightbulb, Link, CaretDown, WarningCircle, CheckCircle, SpinnerBall, Question, CloudArrowUp } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { getOpenRouterApiKey, setOpenRouterApiKey, clearOpenRouterApiKey, getSelectedOpenRouterModel, setSelectedOpenRouterModel, validateOpenRouterModel, getAvailableOpenRouterModels, getAutoSelectModel, setAutoSelectModel, type ModelValidationResult, type OpenRouterModel } from '@/lib/ocr-openrouter'
-import { OCR_PROVIDERS, getOcrProvider, getOcrProviderLabel, isOcrProviderConfigured, setOcrProvider, type OcrProvider } from '@/lib/ocr-provider'
+import { VISION_PROVIDERS, setVisionModel, setVisionApiKey, type VisionProvider } from '@/lib/ocr-vision'
+import { OCR_PROVIDERS, getActiveOcrModel, getOcrProvider, getOcrProviderLabel, isOcrProviderConfigured, setOcrProvider, type OcrProvider } from '@/lib/ocr-provider'
 import { DEFAULT_OPENCODE_ENDPOINT, allowOpenCodeModel, clearOpenCodeApiKey, getOpenCodeCatalog, getOpenCodeApiKey, getOpenCodeEndpoint, getSelectedOpenCodeModel, setOpenCodeApiKey, setOpenCodeEndpoint, setSelectedOpenCodeModel, validateOpenCodeModel, type OpenCodeModel, type OpenCodeModelValidation } from '@/lib/ocr-opencode'
 
 // Phones need 44px hit targets (iOS HIG / Material); `pointer-coarse` lifts the
@@ -90,6 +92,77 @@ function SettingsGroup({ value, title, detail, icon, children }: {
   )
 }
 
+function VisionSettings({ provider, onChange }: { provider: VisionProvider; onChange: () => void }) {
+  const { vendor, keysUrl, models } = VISION_PROVIDERS[provider]
+  const [draft, setDraft] = useState('')
+  const [showKey, setShowKey] = useState(false)
+  const configured = isOcrProviderConfigured(provider)
+
+  const saveKey = (value: string) => {
+    try {
+      setVisionApiKey(provider, value)
+      setDraft('')
+      setShowKey(false)
+      onChange()
+      toast.success(value ? `${vendor} API key saved for this session` : `${vendor} API key cleared`)
+    } catch {
+      toast.error('Cannot access session storage. Check your browser settings.')
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <Label htmlFor={`${provider}-key`} className="text-xs font-semibold">{vendor} API key</Label>
+      <div className="relative">
+        <Input
+          id={`${provider}-key`}
+          type={showKey ? 'text' : 'password'}
+          autoComplete="off"
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          placeholder={configured ? 'Key saved for this session' : `Paste your ${vendor} key`}
+          className="pr-16 text-xs pointer-coarse:min-h-11"
+        />
+        <button type="button" className={SECRET_TOGGLE_CLASS} onClick={() => setShowKey(!showKey)}>
+          {showKey ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Your key stays in this tab’s session storage and goes directly to {vendor} when you scan.{' '}
+        <a href={keysUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline">
+          Get an API key
+        </a>
+      </p>
+      <div className="flex gap-2">
+        <Button size="sm" className={TOUCH_TARGET} disabled={!draft.trim()} onClick={() => saveKey(draft.trim())}>
+          {configured ? 'Update Key' : 'Save Key'}
+        </Button>
+        {configured && (
+          <Button size="sm" className={TOUCH_TARGET} variant="outline" onClick={() => saveKey('')}>
+            Clear
+          </Button>
+        )}
+      </div>
+      <Label htmlFor={`${provider}-model`} className="text-xs font-semibold">Model</Label>
+      <Select value={getActiveOcrModel(provider)} onValueChange={model => {
+        try {
+          setVisionModel(provider, model)
+          onChange()
+        } catch {
+          toast.error('Could not save the model. Check your browser settings.')
+        }
+      }}>
+        <SelectTrigger id={`${provider}-model`} className="h-9 w-full text-xs pointer-coarse:min-h-11">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {models.map(model => <SelectItem key={model} value={model}>{model}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSuggestions, showConfidenceIndicators, onToggleConfidenceIndicators, hasLearningData, onClearLearningData, favoriteCount, onOpenFavorites, learnedBrandCount, onOpenBrandTraining, onOpenStats, onOpenLearningTip, onOpenSync }: DiagnosticsPanelProps) {
   const [group, setGroup] = useState('')
   const scanningOpen = open && group === 'scanning'
@@ -115,7 +188,6 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
   const [freeModels, setFreeModels] = useState<OpenRouterModel[]>([])
   const [isLoadingModels, setIsLoadingModels] = useState(false)
   const [autoSelectModel, setAutoSelectModelState] = useState(getAutoSelectModel())
-  // OCR provider selection — OpenRouter (free models) or OpenCode (relay-backed).
   const [ocrProvider, setOcrProviderState] = useState<OcrProvider>(getOcrProvider())
   const [openCodeKey, setOpenCodeKey] = useState(getOpenCodeApiKey() || '')
   const [showOpenCodeKey, setShowOpenCodeKey] = useState(false)
@@ -323,11 +395,11 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
 
   const totalCacheSize = caches.reduce((sum, c) => sum + c.size, 0)
   const storagePercent = (storageQuota.usage / storageQuota.quota) * 100
-  const isCloudMode = isOcrProviderConfigured()
-  const isOpenCodeProvider = ocrProvider === 'opencode'
-  const activeModel = isOpenCodeProvider ? openCodeModel : selectedModel
-  const activeModelCheck = isOpenCodeProvider ? openCodeCheck : modelCheck
-  const isCheckingActiveModel = isOpenCodeProvider ? isCheckingOpenCodeModel : isCheckingModel
+  const isCloudMode = isOcrProviderConfigured(ocrProvider)
+  const activeModel = getActiveOcrModel(ocrProvider)
+  const activeModelCheck = ocrProvider === 'opencode' ? openCodeCheck : ocrProvider === 'openrouter' ? modelCheck : null
+  const isCheckingActiveModel = (ocrProvider === 'opencode' && isCheckingOpenCodeModel)
+    || (ocrProvider === 'openrouter' && isCheckingModel)
   const activeProviderLabel = getOcrProviderLabel(ocrProvider)
 
   return (
@@ -458,12 +530,14 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                     {OCR_PROVIDERS.map((provider) => (
                       <Button
                         key={provider.id}
+                        aria-pressed={ocrProvider === provider.id}
                         size="sm"
                         variant={ocrProvider === provider.id ? 'default' : 'outline'}
                         className={`text-xs ${TOUCH_TARGET}`}
                         onClick={() => {
-                          setOcrProviderState(provider.id)
                           setOcrProvider(provider.id)
+                          if (getOcrProvider() === provider.id) setOcrProviderState(provider.id)
+                          else toast.error('Could not save the scanning provider. Check your browser settings.')
                         }}
                       >
                         {provider.label}
@@ -523,6 +597,14 @@ export function DiagnosticsPanel({ open, onClose, showSuggestions, onToggleSugge
                 </div>
 
                 <Separator />
+
+                {(ocrProvider === 'codex' || ocrProvider === 'claude') && (
+                  <VisionSettings
+                    key={ocrProvider}
+                    provider={ocrProvider}
+                    onChange={() => setKeySavedTick(tick => tick + 1)}
+                  />
+                )}
 
                 {ocrProvider === 'openrouter' && (
                 <div className="space-y-2 sm:space-y-3">

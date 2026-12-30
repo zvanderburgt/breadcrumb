@@ -8,9 +8,8 @@ import { Camera, Check, Scan } from '@phosphor-icons/react'
 import { Html5Qrcode } from 'html5-qrcode'
 import { toast } from 'sonner'
 import { learnBarcode, lookupBarcodeWithLearning, isValidBarcode } from '@/lib/barcode-database'
-import { extractGroceryItems, getOcrProvider, getOcrProviderLabel, isOcrProviderConfigured } from '@/lib/ocr-provider'
-import { setOpenCodeApiKey } from '@/lib/ocr-opencode'
-import { setOpenRouterApiKey } from '@/lib/ocr-openrouter'
+import { extractGroceryItems, getOcrProvider, getOcrProviderLabel, isOcrProviderConfigured, setOcrApiKey, type OcrProvider } from '@/lib/ocr-provider'
+import { VISION_PROVIDERS } from '@/lib/ocr-vision'
 import type { ExtractedItem } from '@/lib/ocr-shared'
 import { OCRErrorDialog } from '@/components/OCRErrorDialog'
 import { OCRScanAnimation } from '@/components/OCRScanAnimation'
@@ -64,7 +63,9 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
   const [errorType, setErrorType] = useState<'no_items' | 'llm_error' | 'general'>('general')
   const [errorMessage, setErrorMessage] = useState<string>()
   const [capturedPreviewImage, setCapturedPreviewImage] = useState('')
-  const [showApiKeyDialog, setShowApiKeyDialog] = useState(false)
+  const [keyProvider, setKeyProvider] = useState<OcrProvider | null>(null)
+  const visionProvider = keyProvider === 'codex' || keyProvider === 'claude' ? VISION_PROVIDERS[keyProvider] : null
+  const keyVendor = visionProvider?.vendor ?? getOcrProviderLabel(keyProvider ?? undefined)
   const [apiKeyInput, setApiKeyInput] = useState('')
 
   const scannerRef = useRef<Html5Qrcode | null>(null)
@@ -100,7 +101,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     setIsLookingUp(false)
     setIsProcessingOCR(false)
     setCapturedPreviewImage('')
-    setShowApiKeyDialog(false)
+    setKeyProvider(null)
     setApiKeyInput('')
     lastScannedCode.current = ''
     lastScannedTime.current = 0
@@ -336,8 +337,9 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
   const handleCaptureForOCR = async () => {
     if (isProcessingOCR) return
 
-    if (!isOcrProviderConfigured()) {
-      setShowApiKeyDialog(true)
+    const provider = getOcrProvider()
+    if (!isOcrProviderConfigured(provider)) {
+      setKeyProvider(provider)
       return
     }
 
@@ -348,7 +350,8 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       setCapturedPreviewImage(capturedImage)
       await stopScanning()
 
-      const items = await extractGroceryItems(capturedImage)
+      // Keep the provider selected at capture even if another tab changes Settings.
+      const items = await extractGroceryItems(capturedImage, provider)
 
       if (items.length === 0) {
         setErrorType('no_items')
@@ -374,20 +377,25 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
     }
   }
 
+  const closeKeyDialog = () => {
+    setApiKeyInput('')
+    setKeyProvider(null)
+  }
+
   const handleSaveApiKey = () => {
     const key = apiKeyInput.trim()
-    if (!key) {
+    if (!keyProvider || !key) {
       toast.error('Please enter an API key')
       return
     }
-    if (getOcrProvider() === 'opencode') {
-      setOpenCodeApiKey(key)
-    } else {
-      setOpenRouterApiKey(key)
+    try {
+      setOcrApiKey(keyProvider, key)
+    } catch {
+      toast.error('Could not save the API key. Check your browser settings.')
+      return
     }
-    setApiKeyInput('')
-    setShowApiKeyDialog(false)
-    toast.success('API key saved')
+    closeKeyDialog()
+    toast.success(visionProvider ? 'API key saved for this session' : 'API key saved')
   }
 
   const handleConfirmItems = async () => {
@@ -469,22 +477,26 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
       />
 
       <Dialog
-        open={showApiKeyDialog}
-        onOpenChange={setShowApiKeyDialog}
+        open={keyProvider !== null}
+        onOpenChange={open => { if (!open) closeKeyDialog() }}
       >
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Add {getOcrProviderLabel()} API Key</DialogTitle>
+            <DialogTitle>Add {keyVendor} API Key</DialogTitle>
             <DialogDescription>
-              {getOcrProvider() === 'opencode'
-                ? 'Paste your OpenCode API key. If your relay already holds the key, you can skip this and scan.'
-                : 'To use OCR, add your OpenRouter API key. Get one free at openrouter.ai'}
+              {visionProvider
+                ? `To scan with ${visionProvider.label}, enter your ${visionProvider.vendor} API key. It stays in this tab’s session storage. API charges may apply.`
+                : keyProvider === 'opencode'
+                  ? 'Paste your OpenCode API key if your relay needs one.'
+                  : 'To use OCR, add your OpenRouter API key. Get one free at openrouter.ai'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
             <Input
               type="password"
-              placeholder={getOcrProvider() === 'opencode' ? 'OpenCode API key' : 'sk-or-...'}
+              autoComplete="off"
+              aria-label={`${keyVendor} API key`}
+              placeholder={keyProvider === 'openrouter' ? 'sk-or-...' : `${keyVendor} API key`}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
               onKeyDown={(e) => {
@@ -497,7 +509,7 @@ export function UnifiedScanDialog({ open, onClose, onProductScanned, onItemsExtr
             <div className="flex gap-2">
               <Button
                 variant="outline"
-                onClick={() => setShowApiKeyDialog(false)}
+                onClick={closeKeyDialog}
                 className="flex-1"
               >
                 Cancel

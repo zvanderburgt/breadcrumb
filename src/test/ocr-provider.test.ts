@@ -45,7 +45,7 @@ describe("provider selection", () => {
     setOcrProvider("opencode");
     expect(getOcrProvider()).toBe("opencode");
     expect(getOcrProviderLabel()).toBe("OpenCode");
-    expect(OCR_PROVIDERS.map((p) => p.id)).toEqual(["openrouter", "opencode"]);
+    expect(OCR_PROVIDERS.map((p) => p.id)).toEqual(["openrouter", "opencode", "codex", "claude"]);
   });
 
   it("ignores an unrecognised stored value", () => {

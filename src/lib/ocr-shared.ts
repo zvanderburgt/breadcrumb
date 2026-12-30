@@ -1,7 +1,6 @@
 // Shared pieces of the OCR pipeline, provider-agnostic: the prompt that asks a
 // vision model for a JSON item list, and the parser that tolerates the sloppy
-// output models actually return. Both OpenRouter and OpenCode use these, so a
-// change to extraction rules never has to be made twice.
+// output models actually return. Every provider uses the same extraction rules.
 
 export const GROCERY_PROMPT = `Extract all grocery/shopping items from this list image. 
 

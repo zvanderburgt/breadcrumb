@@ -47,6 +47,8 @@ export const BACKUP_SETTING_KEYS = [
   'show-suggestions',
   'show-confidence-indicators',
   'ocr-provider',
+  'codex-selected-model',
+  'claude-selected-model',
   'opencode-endpoint',
   'opencode-selected-model',
   'openrouter-selected-model',
@@ -303,7 +305,10 @@ export function applyBackup(storage: StorageLike, backup: BackupFile): RestoreRe
     const merged = mergeValue(current, incoming)
     if (merged === current) continue
 
-    const serialized = JSON.stringify(merged)
+    // Provider and model IDs are read as plain strings, without JSON quotes.
+    const serialized = typeof merged === 'string' && (key === 'ocr-provider' || key.endsWith('-selected-model'))
+      ? merged
+      : JSON.stringify(merged)
     if (serialized === storage.getItem(key)) continue
 
     storage.setItem(key, serialized)

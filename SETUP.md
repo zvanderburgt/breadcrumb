@@ -238,10 +238,29 @@ The production build outputs to the `dist/` directory, ready for static hosting 
 
 ---
 
-## 👁️ OCR Providers (OpenRouter or OpenCode)
+## 👁️ OCR Providers
 
-List scanning (photo → items) runs against a cloud vision model. Two backends are
-supported; pick one in **Settings → OCR Settings**.
+Choose a provider in **Settings → Scanning**. Each scan sends your photo to the
+selected service. Review the results before adding them to your list.
+
+### Codex and Claude
+
+Choose **Codex** for the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/images-vision)
+or **Claude** for the [Anthropic Messages API](https://platform.claude.com/docs/en/build-with-claude/vision).
+Both work directly from the browser without a relay. Each requires its own API
+key and may incur API charges. Signing into a chat app or CLI does not configure Breadcrumb.
+
+1. Create an [OpenAI API key](https://platform.openai.com/api-keys) or an
+   [Anthropic API key](https://platform.claude.com/settings/keys).
+2. Select the matching provider, paste your key, and choose **Save Key**.
+3. Keep the default model or choose another model available to your API account.
+   Codex defaults to `gpt-6.2-sol`, the [recommended replacement for GPT-5.3-Codex](https://developers.openai.com/api/docs/deprecations).
+   You can also select `gpt-5.3-codex` while available. Claude defaults to `claude-haiku-5-5`.
+
+The browser keeps these keys in the current tab's session storage. Use a trusted
+device and deployment. Choose **Clear** to remove a key. After the session ends,
+enter it again in Settings or when the scanner prompts you. Backups include the
+provider and model choices and exclude all API keys.
 
 ### OpenRouter (default)
 
@@ -374,7 +393,7 @@ Notes:
 ### Core Features
 
 - **Smart List Organization** – Learns your store layout from check-off order
-- **Photo OCR** – Scan handwritten/printed lists (uses Hugging Face transformers)
+- **Photo OCR** – Scan handwritten or printed lists with your selected cloud provider
 - **Barcode Scanning** – Add items by scanning product barcodes
 - **Recipe Import** – Paste recipe text, extracts ingredients with quantities
 - **Voice Input** – Add items hands-free via Web Speech API

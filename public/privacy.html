@@ -217,7 +217,7 @@
       </header>
 
       <h1>Privacy Policy</h1>
-      <p class="dates">Effective 22 November 2026 · Last updated 22 November 2026</p>
+      <p class="dates">Effective 22 November 2026 · Last updated 30 December 2026</p>
 
       <div class="summary">
         <p>
@@ -239,8 +239,8 @@
 
       <h2>1. What stays on your device</h2>
       <p>
-        Breadcrumb stores its data in your browser's local storage for that site. Nothing in this
-        section is uploaded anywhere. It includes:
+        Breadcrumb uses your browser's local storage for the following data. The sections below
+        explain when the app shares data with a service you choose.
       </p>
       <ul>
         <li>your grocery items, quantities, categories and checked state;</li>
@@ -249,8 +249,7 @@
         <li>shopping-trip history, used to suggest the route you usually walk;</li>
         <li>display and behaviour settings;</li>
         <li>
-          if you use the optional photo scanner: which OCR provider you picked, and any API key you
-          paste in for it;
+          your scanning provider and model preferences, plus any OpenRouter or OpenCode key you enter;
         </li>
         <li>
           if this deployment's sync uses the relay: a sync token that lets the app talk to the relay,
@@ -313,14 +312,21 @@
 
       <h2>3. Photo scanning (optional)</h2>
       <p>
-        When you scan a photo or a screenshot of a list, the image is sent to the OCR provider
-        selected in Settings for text extraction. The two options are
-        <a href="https://openrouter.ai/privacy" target="_blank" rel="noopener noreferrer">OpenRouter</a>
+        When you scan a list, Breadcrumb sends the image to the service you select in Settings.
+        The options are
+        <a href="https://openrouter.ai/privacy" target="_blank" rel="noopener noreferrer">OpenRouter</a>,
+        <a href="https://opencode.ai" target="_blank" rel="noopener noreferrer">OpenCode</a>,
+        <a href="https://openai.com/policies/privacy-policy/" target="_blank" rel="noopener noreferrer">OpenAI (Codex)</a>
         and
-        <a href="https://opencode.ai" target="_blank" rel="noopener noreferrer">OpenCode</a>. The image
-        goes there and back; Breadcrumb does not store it on any server, and the scan result becomes
-        list items on your device. Those providers process requests under their own policies, which
-        may include short-term logging. Don't scan anything you would not send to that provider.
+        <a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener noreferrer">Anthropic (Claude)</a>.
+        The browser sends the image and API key directly to the selected provider, except for
+        OpenCode, which uses a relay that can supply its own key.
+      </p>
+      <p>
+        OpenAI and Anthropic keys stay in the current tab's session storage until you clear them
+        or the session ends. Backups exclude all API keys. Breadcrumb does not store scan images
+        on its servers. Providers process requests under their own policies, which may include
+        logging. Only scan images you are comfortable sharing with the selected provider.
       </p>
       <p>
         Barcode scanning is different: it looks the code up in a list bundled with the app on your

@@ -3,6 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { UnifiedScanDialog, parseQuantityFromText } from '@/components/UnifiedScanDialog'
+import { setOcrProvider } from '@/lib/ocr-provider'
+import { getVisionApiKey } from '@/lib/ocr-vision'
 import { parseItemsFromResponse } from '@/lib/ocr-openrouter'
 
 vi.mock('html5-qrcode', () => ({
@@ -45,6 +47,21 @@ const stubCameraFrame = () => {
   } as unknown as CanvasRenderingContext2D)
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,AAAA')
 }
+
+it('keeps the scanner key prompt tied to the provider that opened it', async () => {
+  const user = userEvent.setup()
+  setOcrProvider('claude')
+  render(<UnifiedScanDialog open onClose={vi.fn()} onProductScanned={vi.fn()} onItemsExtracted={vi.fn()} />)
+  const capture = screen.getByRole('button', { name: 'Capture Photo for OCR' })
+  await waitFor(() => expect(capture).toBeEnabled())
+  await user.click(capture)
+  await user.type(await screen.findByPlaceholderText('Anthropic API key'), 'test-key')
+  setOcrProvider('codex')
+  await user.click(screen.getByRole('button', { name: 'Save Key' }))
+  expect(getVisionApiKey('claude')).toBe('test-key')
+  expect(getVisionApiKey('codex')).toBeNull()
+  sessionStorage.clear()
+})
 
 describe('OCR quantity round-trip', () => {
   it('keeps "7 Up" as one unit when the textarea is not edited', async () => {

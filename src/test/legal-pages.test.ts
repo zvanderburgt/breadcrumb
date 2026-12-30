@@ -41,6 +41,8 @@ describe('legal pages', () => {
       'refresh token',
       'OpenRouter',
       'OpenCode',
+      'OpenAI (Codex)',
+      'Anthropic (Claude)',
       'Netlify',
       'speech recognition',
     ]) {
